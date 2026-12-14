@@ -1,7 +1,9 @@
+import { useQuestion } from "./dialog";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	Layers,
+	CalendarClock,
 	House,
 	Terminal,
 	Users,
@@ -17,6 +19,7 @@ import {
 import { type Snapshot, type Send, post } from "./model";
 import { Console, Overview } from "./dashboard";
 import { Players, Moderation, Resources } from "./management";
+import { Operations } from "./operations";
 import "./style.css";
 const tabs = {
 	Overview: House,
@@ -24,6 +27,7 @@ const tabs = {
 	Players: Users,
 	Moderation: ShieldCheck,
 	Resources: Puzzle,
+	Operations: CalendarClock,
 };
 const brand = (
 	<div className="brand">
@@ -32,6 +36,7 @@ const brand = (
 	</div>
 );
 function App() {
+	const { ask, dialog } = useQuestion();
 	const [tab, go] = useState("Overview");
 	const [s, update] = useState<Snapshot | null>(null);
 	const [connected, online] = useState(false);
@@ -45,6 +50,7 @@ function App() {
 		events.onerror = () => {
 			events.close();
 			online(false);
+			go("Overview");
 			update(null);
 			warn("Disconnected. Sign in again.");
 		};
@@ -70,7 +76,11 @@ function App() {
 						e.preventDefault();
 						const form = e.currentTarget;
 						try {
-							await post("/login", new FormData(form).get("password"));
+							const fields = new FormData(form);
+							await post("/login", {
+								username: fields.get("username"),
+								password: fields.get("password"),
+							});
 							form.reset();
 							warn("");
 							online(true);
@@ -81,7 +91,16 @@ function App() {
 				>
 					<h1>Local sign in</h1>
 					<label>
-						Operator password
+						Username
+						<input
+							name="username"
+							autoComplete="username"
+							defaultValue="operator"
+							required
+						/>
+					</label>
+					<label>
+						Password
 						<input
 							name="password"
 							type="password"
@@ -96,38 +115,53 @@ function App() {
 				</form>
 			</main>
 		);
+	const operator = s.role === "operator";
+	const viewer = s.role === "viewer";
 	const running = s.status === "Running";
-	const panel = { s, send };
+	const panel = { s, send, ask };
 	return (
 		<div className="app">
+			{dialog}
 			<aside>
 				{brand}
 				<nav>
-					{Object.entries(tabs).map(([name, Icon]) => (
-						<button
-							type="button"
-							key={name}
-							aria-current={tab === name ? "page" : undefined}
-							onClick={() => {
-								go(name);
-								warn("");
-							}}
-						>
-							<Icon />
-							{name}
-						</button>
-					))}
+					{Object.entries(tabs)
+						.filter(
+							([name]) =>
+								operator ||
+								name === "Overview" ||
+								name === "Resources" ||
+								(!viewer && ["Players", "Moderation"].includes(name)),
+						)
+						.map(([name, Icon]) => (
+							<button
+								type="button"
+								key={name}
+								aria-current={tab === name ? "page" : undefined}
+								onClick={() => {
+									go(name);
+									warn("");
+								}}
+							>
+								<Icon />
+								{name}
+							</button>
+						))}
 				</nav>
 				<button
 					type="button"
 					className="logout"
+					aria-label="Sign out"
 					onClick={async () => {
 						await post("/api/logout", {});
 						location.reload();
 					}}
 				>
 					<Laptop />
-					Local session
+					<span className="account">
+						{s.username}
+						<small>{operator ? "Full access" : s.role}</small>
+					</span>
 					<LogOut />
 				</button>
 			</aside>
@@ -146,51 +180,67 @@ function App() {
 							</small>
 						</div>
 					</div>
-					<div className="actions">
-						{running &&
-							(s.restart ? (
-								<button type="button" onClick={() => send("cancel")}>
-									Cancel restart ·{" "}
-									{Math.max(0, s.restart - Math.floor(Date.now() / 1000))}s
+					{operator && (
+						<div className="actions">
+							{running &&
+								(s.restart ? (
+									<button type="button" onClick={() => send("cancel")}>
+										Cancel restart ·{" "}
+										{Math.max(0, s.restart - Math.floor(Date.now() / 1000))}s
+									</button>
+								) : (
+									<button
+										type="button"
+										onClick={async () => {
+											const delay = await ask({
+												title: "Restart SixM",
+												description:
+													"Players will disconnect. Use 0 for an immediate restart or set a delay of up to 24 hours.",
+												action: "Restart",
+												field: "Delay in seconds",
+												initial: "30",
+												number: true,
+												delay: true,
+											});
+											if (delay !== null) void send("restart", delay);
+										}}
+									>
+										<RotateCw />
+										Restart
+									</button>
+								))}
+							{["Stopped", "Failed"].includes(s.status) ? (
+								<button
+									type="button"
+									className="primary"
+									onClick={() => send("start")}
+								>
+									<Play />
+									Start server
 								</button>
 							) : (
 								<button
 									type="button"
-									onClick={() => {
-										const delay = prompt(
-											"Restart SixM in how many seconds? Use 0 for immediate restart.",
-											"30",
-										);
-										if (delay !== null) void send("restart", delay);
+									disabled={s.status === "Stopping"}
+									onClick={async () => {
+										if (
+											(await ask({
+												title: "Stop server?",
+												description:
+													"All players will disconnect. The server will stay offline until you start it again.",
+												action: "Stop server",
+												danger: true,
+											})) !== null
+										)
+											void send("stop");
 									}}
 								>
-									<RotateCw />
-									Restart
+									<Square />
+									Stop
 								</button>
-							))}
-						{["Stopped", "Failed"].includes(s.status) ? (
-							<button
-								type="button"
-								className="primary"
-								onClick={() => send("start")}
-							>
-								<Play />
-								Start server
-							</button>
-						) : (
-							<button
-								type="button"
-								disabled={s.status === "Stopping"}
-								onClick={() => {
-									if (confirm("Stop the server and disconnect all players?"))
-										void send("stop");
-								}}
-							>
-								<Square />
-								Stop
-							</button>
-						)}
-					</div>
+							)}
+						</div>
+					)}
 				</header>
 				{error && (
 					<div role="alert">
@@ -204,12 +254,13 @@ function App() {
 				{tab === "Overview" && (
 					<>
 						<Overview s={s} />
-						<Console {...panel} />
+						{!viewer && <Console {...panel} />}
 					</>
 				)}
 				{tab === "Console" && <Console full {...panel} />}
 				{tab === "Players" && <Players {...panel} />}
 				{tab === "Moderation" && <Moderation {...panel} />}
+				{tab === "Operations" && operator && <Operations {...panel} />}
 				{tab === "Resources" && <Resources {...panel} />}
 			</main>
 		</div>

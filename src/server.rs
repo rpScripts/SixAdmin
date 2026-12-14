@@ -1,3 +1,4 @@
+use crate::operations;
 use crate::{Job, state::*};
 use rusqlite::{Connection, params};
 use std::{
@@ -64,6 +65,7 @@ impl Manager {
             retry: None,
             last_sample: 0,
         };
+        operations::init(&m.db, &mut m.s, now())?;
         m.settings();
         m.history()?;
         Ok(m)
@@ -103,8 +105,10 @@ impl Manager {
     fn sample(&mut self, t: u64) -> rusqlite::Result<()> {
         let elapsed = t.saturating_sub(self.last_sample).min(2);
         self.last_sample = t;
-        self.s.activity.push_back((t, self.s.players.len()));
-        while self.s.activity.front().is_some_and(|(at, _)| at + 300 < t) {
+        self.s
+            .activity
+            .push_back((t, self.s.players.len(), self.s.cpu, self.s.memory / 1048576));
+        while self.s.activity.front().is_some_and(|(at, ..)| at + 300 < t) {
             self.s.activity.pop_front();
         }
         if self.s.players.is_empty() {
@@ -123,6 +127,7 @@ impl Manager {
         let mut cmd = Command::new(&self.exe);
         cmd.current_dir(self.exe.parent().unwrap())
             .env_remove("SIXADMIN_PASSWORD")
+            .env_remove("SIXADMIN_TEAM")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -169,9 +174,35 @@ impl Manager {
         .await??;
         Ok(())
     }
+    fn record(&mut self, actor: &str, action: &str, outcome: &str) {
+        if let Err(e) = operations::record(&self.db, &mut self.s, now(), actor, action, outcome) {
+            self.s.log(&format!("Audit write failed: {e}"))
+        }
+    }
     async fn action(&mut self, a: Action) -> Result<(), String> {
         let running = self.s.status == "Running";
         match a.kind.as_str() {
+            "schedule" => {
+                let time = (!a.value.is_empty()).then_some(a.value);
+                let next = time
+                    .as_ref()
+                    .map(|t| operations::next(t, now()))
+                    .transpose()?;
+                if let Some(t) = &time {
+                    self.db
+                        .execute("INSERT OR REPLACE INTO daily VALUES(1,?)", [t])
+                } else {
+                    self.db.execute("DELETE FROM daily", [])
+                }
+                .map_err(|e| e.to_string())?;
+                if self.s.restart == self.s.next && self.s.restart.is_some() {
+                    self.s.restart = None;
+                    let _ = self.write("say Server restart cancelled").await;
+                }
+                self.s.daily = time;
+                self.s.next = next;
+            }
+
             "start" if self.child.is_none() => {
                 self.failures = 0;
                 self.start().map_err(|e| e.to_string())?
@@ -181,7 +212,7 @@ impl Manager {
                 self.s.status = "Stopped";
             }
             "stop" if self.stop_at.is_none() => self.stop(false).map_err(|e| e.to_string())?,
-            "restart" if running => {
+            "restart" if running && self.s.restart.is_none() => {
                 let delay = a
                     .value
                     .parse::<u64>()
@@ -197,7 +228,11 @@ impl Manager {
                     self.s.restart = Some(now() + delay)
                 }
             }
-            "cancel" if self.s.restart.take().is_some() => {
+            "cancel" if self.s.restart.is_some() => {
+                if self.s.restart == self.s.next {
+                    self.s.next = self.s.next.map(|at| at + 86400)
+                }
+                self.s.restart = None;
                 self.write("say Server restart cancelled")
                     .await
                     .map_err(|e| e.to_string())?;
@@ -286,6 +321,17 @@ impl Manager {
         self.s.pending = None;
         self.s.restart = None;
         self.s.log("SixM exited.");
+        self.record(
+            "system",
+            "Server exit",
+            if expected {
+                "Requested"
+            } else if success {
+                "Exited"
+            } else {
+                "Crash"
+            },
+        );
         if self.relaunch {
             self.relaunch = false;
             self.retry = Some(Instant::now())
@@ -307,6 +353,24 @@ impl Manager {
         if self.retry.is_some_and(|at| Instant::now() >= at) {
             self.s.status = "Stopped";
             self.start()?
+        }
+        let t = now();
+        if let Some(at) = self.s.next {
+            if at <= t {
+                self.s.next = self
+                    .s
+                    .daily
+                    .as_ref()
+                    .and_then(|time| operations::next(time, t).ok());
+                if self.s.restart != Some(at) {
+                    self.record("system", "Daily restart", "Skipped")
+                }
+            } else if at - t <= 60 && self.s.status == "Running" && self.s.restart.is_none() {
+                self.write(&format!("say Server restart in {} seconds", at - t))
+                    .await?;
+                self.s.restart = Some(at);
+                self.record("system", "Daily countdown", "Started");
+            }
         }
         let Some(child) = self.child.as_mut() else {
             return Ok(());
@@ -335,7 +399,9 @@ impl Manager {
         }
         if self.s.status == "Running" {
             if self.s.restart.is_some_and(|at| at <= now()) {
-                return self.stop(true);
+                self.stop(true)?;
+                self.record("system", "Timed restart", "Started");
+                return Ok(());
             }
             if self.s.uptime.is_multiple_of(2) || self.s.players.is_empty() {
                 self.write("players").await?
@@ -356,10 +422,23 @@ impl Manager {
         tokio::pin!(shutdown);
         loop {
             tokio::select! {
-            _=&mut shutdown=>break,
-            Some(line)=self.lines.recv()=>{self.s.ingest(&line);continue}
-            Some((action,reply))=rx.recv()=>{let _=reply.send(self.action(action).await);}
-            _=interval.tick()=>{if let Err(e)=self.tick().await{self.s.log(&e.to_string())}}
+                _ = &mut shutdown => break,
+                Some(line) = self.lines.recv() => {
+                    self.s.ingest(&line);
+                    continue;
+                }
+                Some((session, action, reply)) = rx.recv() => {
+                    let summary = operations::describe(&action);
+                    let result = self.action(action).await;
+                    match &result {
+                        Ok(()) => self.record(&session.name, &summary, "Accepted"),
+                        Err(_) => self.record(&session.name, "Action rejected", "Rejected"),
+                    }
+                    let _ = reply.send(result);
+                }
+                _ = interval.tick() => {
+                    if let Err(e) = self.tick().await { self.s.log(&e.to_string()) }
+                }
             }
             updates.send_replace(serde_json::to_string(&self.s).unwrap());
         }
@@ -386,6 +465,7 @@ fn signal(pid: u32) -> io::Result<()> {
 fn signal(pid: u32) -> io::Result<()> {
     let status = std::process::Command::new(std::env::current_exe()?)
         .env_remove("SIXADMIN_PASSWORD")
+        .env_remove("SIXADMIN_TEAM")
         .arg(format!("--interrupt={pid}"))
         .status()?;
     if status.success() {

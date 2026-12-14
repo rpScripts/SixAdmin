@@ -12,17 +12,23 @@ import {
 } from "lucide-react";
 import { duration, type Snapshot, type Panel } from "./model";
 export function Overview({ s }: { s: Snapshot }) {
+	const [metric, choose] = useState(1);
+	const [windowSize, range] = useState(300);
 	const last = Math.floor(Date.now() / 1000);
-	const max = Math.max(4, ...s.activity.map((p) => p[1]));
-	const points = s.activity.map(([t, v]) => [
-		Math.max(0, 1000 - ((last - t) * 1000) / 300),
-		145 - (v * 140) / max,
+	const samples = s.activity.filter((p) => p[0] >= last - windowSize);
+	const values = samples.map((p) => p[metric]);
+	const max = Math.ceil(Math.max(4, ...values) / 4) * 4;
+	const labels = ["", "Player activity", "CPU usage (%)", "Memory (MB)"];
+	const colors = ["", "#ff8426", "#60c3fc", "#67dfa8"];
+	const points = samples.map(([t], i) => [
+		Math.max(0, 1000 - ((last - t) * 1000) / windowSize),
+		145 - (values[i] * 140) / max,
 	]);
 	const stats = [
 		{
 			icon: Users,
 			label: "Players",
-			value: s.players.length + (s.slots ? ` / ${s.slots}` : ""),
+			value: (s.online ?? s.players.length) + (s.slots ? ` / ${s.slots}` : ""),
 		},
 		{ icon: Cpu, label: "CPU usage", value: `${s.cpu.toFixed(1)} %` },
 		{
@@ -35,21 +41,39 @@ export function Overview({ s }: { s: Snapshot }) {
 	return (
 		<>
 			<section className="stats">
-				{stats.map(({ icon: Icon, label, value }) => (
-					<div className="card stat" key={label}>
+				{stats.map(({ icon: Icon, label, value }, i) => (
+					<button
+						type="button"
+						className="card stat"
+						key={label}
+						disabled={i === 3}
+						aria-pressed={i === 3 ? undefined : metric === i + 1}
+						onClick={() => choose(i + 1)}
+					>
 						<Icon size={30} />
 						<div>
 							{label}
 							<strong>{value}</strong>
 						</div>
-					</div>
+					</button>
 				))}
 			</section>
 			<section className="card chart">
-				<h2>
-					<Users />
-					Player activity <small>Last 5 minutes</small>
-				</h2>
+				<div className="bar graphbar">
+					<h2>{labels[metric]}</h2>
+					<div className="actions">
+						{[60, 300].map((t) => (
+							<button
+								type="button"
+								key={t}
+								aria-pressed={windowSize === t}
+								onClick={() => range(t)}
+							>
+								{t / 60}m
+							</button>
+						))}
+					</div>
+				</div>
 				<div className="plot">
 					<div className="axis">
 						{[4, 3, 2, 1, 0].map((n) => (
@@ -58,7 +82,7 @@ export function Overview({ s }: { s: Snapshot }) {
 					</div>
 					<svg
 						role="img"
-						aria-label="Online players over the last five minutes"
+						aria-label={labels[metric]}
 						viewBox="0 0 1000 150"
 						preserveAspectRatio="none"
 					>
@@ -68,11 +92,16 @@ export function Overview({ s }: { s: Snapshot }) {
 						{[5, 40, 75, 110, 145].map((y) => (
 							<path key={y} d={`M0 ${y}H1000`} />
 						))}
-						<polyline points={points.map((p) => p.join(",")).join(" ")} />
+						<polyline
+							stroke={colors[metric]}
+							points={points.map((p) => p.join(",")).join(" ")}
+						/>
 					</svg>
 					<div className="times">
 						{[5, 4, 3, 2, 1, 0].map((i) => (
-							<span key={i}>{i ? `-${i}m` : "Now"}</span>
+							<span key={i}>
+								{i ? (windowSize === 60 ? `-${i * 12}s` : `-${i}m`) : "Now"}
+							</span>
 						))}
 					</div>
 				</div>
@@ -97,7 +126,7 @@ export function Console({ s, send, full = false }: { full?: boolean } & Panel) {
 			<div className="bar">
 				<h2>
 					<Terminal />
-					Live console
+					{s.role === "operator" ? "Live console" : "Moderation feed"}
 				</h2>
 				<div className="actions">
 					<small className="stream">{paused ? "Paused" : "Streaming"}</small>
@@ -154,29 +183,31 @@ export function Console({ s, send, full = false }: { full?: boolean } & Panel) {
 						);
 					})}
 			</div>
-			<form
-				onSubmit={async (e) => {
-					e.preventDefault();
-					if (await send("command", cmd)) set("");
-				}}
-			>
-				<ChevronRight />
-				<input
-					aria-label="Command"
-					disabled={s.status !== "Running"}
-					value={cmd}
-					onChange={(e) => set(e.target.value)}
-					placeholder="Type a command (help, world, say Hello…)"
-					required
-				/>
-				<button
-					className="primary"
-					type="submit"
-					disabled={s.status !== "Running"}
+			{s.role === "operator" && (
+				<form
+					onSubmit={async (e) => {
+						e.preventDefault();
+						if (await send("command", cmd)) set("");
+					}}
 				>
-					Send
-				</button>
-			</form>
+					<ChevronRight />
+					<input
+						aria-label="Command"
+						disabled={s.status !== "Running"}
+						value={cmd}
+						onChange={(e) => set(e.target.value)}
+						placeholder="Type a command (help, world, say Hello…)"
+						required
+					/>
+					<button
+						className="primary"
+						type="submit"
+						disabled={s.status !== "Running"}
+					>
+						Send
+					</button>
+				</form>
+			)}
 		</section>
 	);
 }

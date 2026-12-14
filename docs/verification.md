@@ -12,4 +12,6 @@ The first end-to-end pass used Apple Silicon macOS, the release build of SixAdmi
 
 Run the reproducible integration suite in [tests/live.py](../tests/live.py) after changing the parser or supervisor. CI compiles and checks the panel separately. A successful build alone does not establish interactive support on another OS.
 
-Still untested with a graphical game client, remote players, long-running production load and native Windows or Linux process control. No endorsement by the SixM or txAdmin teams is implied.
+The expanded suite also passed with a stock SixM test server inside a Linux ARM64 container. It checks three separate sessions, filtered event streams, operator actions, rejected moderator and viewer mutations, independent logout, a persisted schedule and activity entries. The browser test set a UTC restart for the next minute, observed the countdown and shutdown, and confirmed the server returned with the following day selected.
+
+Still untested with a graphical game client, remote players, long-running production load and native Windows process control. No endorsement by the SixM or txAdmin teams is implied.

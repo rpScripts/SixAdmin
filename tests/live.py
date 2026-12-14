@@ -1,5 +1,5 @@
 """Isolated integration test with real SixM and its own headless client (Unix)."""
-import http.cookiejar
+from http.cookiejar import CookieJar
 import json
 import os
 from pathlib import Path
@@ -15,7 +15,7 @@ from urllib.request import build_opener, HTTPCookieProcessor, Request
 from urllib.error import HTTPError, URLError
 
 URL = "http://127.0.0.1:34120"
-http = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+http = build_opener(HTTPCookieProcessor(CookieJar()))
 
 
 def request(path, data=None, status=200, **headers):
@@ -65,7 +65,7 @@ def bot():
 
 
 def exercise():
-    global events
+    global events, http
     for _ in range(50):
         if panel.poll() is not None:
             raise RuntimeError("Could not start SixAdmin")
@@ -81,6 +81,11 @@ def exercise():
     request("/login", password).close()
     events = request("/api/events")
     until(lambda s: s["status"] == "Stopped")
+    action("schedule", "25:00", status=400)
+    action("schedule", "04:10")
+    until(lambda s: s["daily"] == "04:10" and s["next"])
+    action("schedule", "")
+    until(lambda s: s["next"] is None)
     action("start")
     until(lambda s: s["status"] == "Running" and len(s["resources"]) > 0)
     action("start", status=400)
@@ -102,6 +107,30 @@ def exercise():
     key = player["key"]
     action("note", "test record", key)
     until(lambda s: s["history"][0]["note"] == "test record")
+    owner_http, owner_events = http, events
+    for name in ("watch", "staff"):
+        http = build_opener(HTTPCookieProcessor(CookieJar()))
+        time.sleep(1.1)
+        request("/login", {"username": name, "password": team[name]["password"]}).close()
+        events = request("/api/events")
+        limited = until(lambda s: s["username"] == name)
+        assert not limited["audit"] and not limited["history"] and not limited["address"]
+        action("stop", status=403)
+        action("schedule", "12:00", status=403)
+        command("stop chat", status=403)
+        if name == "watch":
+            assert limited["online"] == 1 and not limited["players"] and not limited["logs"]
+            command("bans", status=403)
+        else:
+            assert limited["players"][0]["key"] == key
+            command("bans")
+            logged("Nobody is banned")
+        request("/api/logout", {}).close()
+        request("/api/events", status=401).close()
+        events.close()
+    http, events = owner_http, owner_events
+    until(lambda s: any(row[2:4] == ["staff", "bans"] for row in s["audit"]))
+    print("PASS isolated sessions, roles, filtered streams, activity and schedule")
     target = "#" + str(player["id"])
     command("kick " + target, key="stale", status=400)
     command("whitelist add " + target, key=key)
@@ -162,9 +191,11 @@ with tempfile.TemporaryDirectory() as temp:
             raise ValueError(field)
     config.write_text(text)
     password = secrets.token_urlsafe(32)
+    team = {"watch": {"role":"viewer","password":secrets.token_urlsafe(24)},
+            "staff": {"role":"moderator","password":secrets.token_urlsafe(24)}}
     bots = []
     panel = sp.Popen(["target/release/sixadmin", server],
-                     env=dict(os.environ, SIXADMIN_PASSWORD=password))
+                     env=dict(os.environ, SIXADMIN_PASSWORD=password, SIXADMIN_TEAM=json.dumps(team)))
     try:
         exercise()
     finally:

@@ -1,3 +1,7 @@
+mod access;
+use access::{Login, Session, Team};
+use axum::Extension;
+mod operations;
 mod server;
 mod state;
 use axum::{
@@ -28,14 +32,14 @@ struct Assets;
 #[derive(Clone)]
 struct App {
     address: String,
-    password: Arc<String>,
-    cookie: Arc<Mutex<String>>,
+    users: Arc<Team>,
+    sessions: Arc<Mutex<Vec<Session>>>,
     last_login: Arc<Mutex<Option<Instant>>>,
     events: watch::Receiver<String>,
     tx: mpsc::Sender<Job>,
 }
-type Job = (state::Action, oneshot::Sender<Result<(), String>>);
-async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
+type Job = (Session, state::Action, oneshot::Sender<Result<(), String>>);
+async fn guard(State(app): State<App>, mut req: Request, next: Next) -> Response {
     let h = req.headers();
     if h.get("host").and_then(|x| x.to_str().ok()) != Some(&app.address)
         || h.get("origin")
@@ -44,8 +48,18 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     {
         return Code::FORBIDDEN.into_response();
     }
-    if req.uri().path().starts_with("/api/") && !authenticated(h, &app.cookie.lock().unwrap()) {
-        return Code::UNAUTHORIZED.into_response();
+    if req.uri().path().starts_with("/api/") {
+        let session = app
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.valid() && authenticated(h, &s.cookie))
+            .cloned();
+        let Some(session) = session else {
+            return Code::UNAUTHORIZED.into_response();
+        };
+        req.extensions_mut().insert(session);
     }
     let mut r = next.run(req).await;
     r.headers_mut()
@@ -58,9 +72,6 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     );
     r
 }
-fn new_cookie() -> String {
-    format!("sixadmin={:032x}", rand::random::<u128>())
-}
 fn authenticated(h: &HeaderMap, cookie: &str) -> bool {
     h.get("cookie")
         .and_then(|v| v.to_str().ok())
@@ -69,30 +80,40 @@ fn authenticated(h: &HeaderMap, cookie: &str) -> bool {
                 .any(|v| bool::from(cookie.as_bytes().ct_eq(v.trim().as_bytes())))
         })
 }
-async fn login(State(a): State<App>, Json(p): Json<String>) -> Response {
+async fn login(State(a): State<App>, Json(p): Json<Login>) -> Response {
     let mut last = a.last_login.lock().unwrap();
     if last.is_some_and(|when| when.elapsed() < Duration::from_secs(1)) {
         return Code::TOO_MANY_REQUESTS.into_response();
     }
     *last = Some(Instant::now());
-    if !bool::from(a.password.as_bytes().ct_eq(p.as_bytes())) {
+    let Some(session) = p.verify(&a.users) else {
         return Code::UNAUTHORIZED.into_response();
+    };
+    let mut sessions = a.sessions.lock().unwrap();
+    sessions.retain(Session::valid);
+    if sessions.len() >= 64 {
+        sessions.remove(0);
     }
+    sessions.push(session.clone());
     (
         [(
             "set-cookie",
-            format!(
-                "{}; Path=/api; HttpOnly; SameSite=Strict",
-                a.cookie.lock().unwrap()
-            ),
+            format!("{}; Path=/api; HttpOnly; SameSite=Strict", session.cookie),
         )],
         "ok",
     )
         .into_response()
 }
-async fn action(State(a): State<App>, Json(cmd): Json<state::Action>) -> Response {
+async fn action(
+    State(a): State<App>,
+    Extension(session): Extension<Session>,
+    Json(cmd): Json<state::Action>,
+) -> Response {
+    if !session.role.permits(&cmd) {
+        return (Code::FORBIDDEN, "This role cannot perform that action.").into_response();
+    }
     let (send, recv) = oneshot::channel();
-    if a.tx.try_send((cmd, send)).is_err() {
+    if a.tx.try_send((session, cmd, send)).is_err() {
         return Code::SERVICE_UNAVAILABLE.into_response();
     }
     match recv.await {
@@ -101,12 +122,21 @@ async fn action(State(a): State<App>, Json(cmd): Json<state::Action>) -> Respons
         Err(_) => Code::SERVICE_UNAVAILABLE.into_response(),
     }
 }
-async fn events_handler(State(a): State<App>) -> impl IntoResponse {
-    let session = a.cookie.lock().unwrap().clone();
+async fn events_handler(
+    State(a): State<App>,
+    Extension(session): Extension<Session>,
+) -> impl IntoResponse {
+    let cookie = session.cookie.clone();
     Sse::new(
         WatchStream::new(a.events)
-            .take_while(move |_| *a.cookie.lock().unwrap() == session)
-            .map(|s| Ok::<_, Infallible>(Event::default().data(s))),
+            .take_while(move |_| {
+                a.sessions
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s.cookie == cookie && s.valid())
+            })
+            .map(move |s| Ok::<_, Infallible>(Event::default().data(session.view(s)))),
     )
     .keep_alive(KeepAlive::default())
 }
@@ -167,8 +197,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (updates, events) = watch::channel(String::new());
     let app = App {
         address: address.clone(),
-        password: Arc::new(password),
-        cookie: Arc::new(Mutex::new(new_cookie())),
+        users: Arc::new(access::team(
+            password,
+            &std::env::var("SIXADMIN_TEAM").unwrap_or_else(|_| "{}".into()),
+        )?),
+        sessions: Default::default(),
         last_login: Default::default(),
         events,
         tx,
@@ -177,16 +210,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/login", post(login))
         .route(
             "/api/logout",
-            post(|State(a): State<App>| async move {
-                *a.cookie.lock().unwrap() = new_cookie();
-                (
-                    [(
-                        "set-cookie",
-                        "sixadmin=; Path=/api; Max-Age=0; HttpOnly; SameSite=Strict",
-                    )],
-                    "ok",
-                )
-            }),
+            post(
+                |State(a): State<App>, Extension(session): Extension<Session>| async move {
+                    a.sessions
+                        .lock()
+                        .unwrap()
+                        .retain(|s| s.cookie != session.cookie);
+                    (
+                        [(
+                            "set-cookie",
+                            "sixadmin=; Path=/api; Max-Age=0; HttpOnly; SameSite=Strict",
+                        )],
+                        "ok",
+                    )
+                },
+            ),
         )
         .route("/api/events", get(events_handler))
         .route("/api/action", post(action))

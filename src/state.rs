@@ -21,7 +21,10 @@ pub struct Snapshot {
     pub logs: VecDeque<(u64, String)>,
     pub players: Vec<Player>,
     pub resources: Vec<Resource>,
-    pub activity: VecDeque<(u64, usize)>,
+    pub activity: VecDeque<(u64, usize, f32, u64)>,
+    pub daily: Option<String>,
+    pub next: Option<u64>,
+    pub audit: Vec<(i64, i64, String, String, String)>,
     pub history: Vec<Profile>,
     pub restart: Option<u64>,
     #[serde(skip)]
@@ -106,6 +109,14 @@ impl Snapshot {
                 self.status = "Running"
             }
         }
+        // Invalidate a departed target before the next polling response arrives.
+        if STAMP.is_match(line)
+            && let Some((id, rest)) = body.strip_prefix('#').and_then(|v| v.split_once(' '))
+            && let Ok(id) = id.parse::<u32>()
+            && let Some((name, _)) = rest.rsplit_once(" out: ")
+        {
+            self.players.retain(|p| p.id != id || p.name != name);
+        }
         if ROSTER.is_match(&body) {
             if let Some(players) = roster(&body) {
                 self.players = players;
@@ -183,6 +194,15 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn disconnect_invalidates_target() {
+        let mut s = Snapshot::default();
+        s.ingest("12:00:00 1 players: #1 Nova (abcd1234)");
+        s.ingest("12:00:01 #1 Other out: closed");
+        assert!(s.validate("kick #1"));
+        s.ingest("12:00:02 #1 Nova out: closed");
+        assert!(!s.validate("whitelist add #1"));
+    }
     #[test]
     fn parse_players() {
         let p = roster("2 players: #1 Nova, II (12ab34cd), #9 Max (abcdef01)").unwrap();

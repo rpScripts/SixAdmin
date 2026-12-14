@@ -1,20 +1,21 @@
 import { useState } from "react";
 import { duration, type Panel, type Player } from "./model";
 import { Console } from "./dashboard";
-export function Players({ s, send }: Panel) {
+export function Players({ s, send, ask }: Panel) {
 	const [query, filter] = useState("");
-	function moderate(p: Player, verb: string) {
-		const reason =
-			verb === "whitelist add"
-				? ""
-				: prompt(
-						verb +
-							" " +
-							p.name +
-							" #" +
-							p.id +
-							"? Enter an optional reason (160 characters).",
-					);
+	async function moderate(p: Player, verb: string) {
+		const invite = verb === "whitelist add";
+		const reason = await ask({
+			title: `${p.name} · #${p.id}`,
+			action: invite ? "Invite" : verb === "ban" ? "Ban player" : "Kick player",
+			description: invite
+				? "Add this player to the whitelist?"
+				: verb === "ban"
+					? "Disconnect this player and block their current key."
+					: "Disconnect this player. They can rejoin.",
+			field: invite ? undefined : "Reason (optional)",
+			danger: !invite,
+		});
 		if (reason !== null)
 			void send("command", `${verb} #${p.id} ${reason}`, p.key);
 	}
@@ -32,7 +33,10 @@ export function Players({ s, send }: Panel) {
 							<small>{p.key}</small>
 						</div>
 						<div className="actions">
-							{["whitelist add", "kick", "ban"].map((v) => (
+							{(s.role === "operator"
+								? ["whitelist add", "kick", "ban"]
+								: ["kick", "ban"]
+							).map((v) => (
 								<button
 									type="button"
 									className={v === "ban" ? "danger" : ""}
@@ -50,48 +54,58 @@ export function Players({ s, send }: Panel) {
 					</div>
 				))}
 			</section>
-			<section className="card list">
-				<h2>Recent players</h2>
-				<p>
-					Estimated playtime by short key. Keys can change or collide. Verify
-					identity before taking action.
-				</p>
-				<input
-					aria-label="Search history"
-					value={query}
-					onChange={(e) => filter(e.target.value)}
-					placeholder="Search name or short key…"
-				/>
-				{s.history
-					.filter((p) =>
-						(p.name + p.key).toLowerCase().includes(query.toLowerCase()),
-					)
-					.map((p) => (
-						<div className="row" key={p.key}>
-							<div>
-								<b>{p.name}</b>
-								<small>
-									{p.key} · {duration(p.seconds)} ·{" "}
-									{new Date(p.last * 1000).toLocaleString()}
-								</small>
-								{p.note && <p>{p.note}</p>}
+			{s.role === "operator" && (
+				<section className="card list">
+					<h2>Recent players</h2>
+					<p>
+						Estimated playtime by short key. Keys can change or collide. Verify
+						identity before taking action.
+					</p>
+					<input
+						aria-label="Search history"
+						value={query}
+						onChange={(e) => filter(e.target.value)}
+						placeholder="Search name or short key…"
+					/>
+					{s.history
+						.filter((p) =>
+							(p.name + p.key).toLowerCase().includes(query.toLowerCase()),
+						)
+						.map((p) => (
+							<div className="row" key={p.key}>
+								<div>
+									<b>{p.name}</b>
+									<small>
+										{p.key} · {duration(p.seconds)} ·{" "}
+										{new Date(p.last * 1000).toLocaleString()}
+									</small>
+									{p.note && <p>{p.note}</p>}
+								</div>
+								<button
+									type="button"
+									onClick={async () => {
+										const note = await ask({
+											title: p.name,
+											description:
+												"Only operators can see notes. Clear the field to remove the note.",
+											field: "Player note",
+											initial: p.note,
+											limit: 500,
+											action: "Save note",
+										});
+										if (note !== null) void send("note", note, p.key);
+									}}
+								>
+									{p.note ? "Edit note" : "Add note"}
+								</button>
 							</div>
-							<button
-								type="button"
-								onClick={() => {
-									const note = prompt("Private note (500 characters)", p.note);
-									if (note !== null) void send("note", note, p.key);
-								}}
-							>
-								{p.note ? "Edit note" : "Add note"}
-							</button>
-						</div>
-					))}
-			</section>
+						))}
+				</section>
+			)}
 		</>
 	);
 }
-export function Resources({ s, send }: Panel) {
+export function Resources({ s, send, ask }: Panel) {
 	const [query, filter] = useState("");
 	return (
 		<section className="card list">
@@ -118,18 +132,28 @@ export function Resources({ s, send }: Panel) {
 							</small>
 						</div>
 						<div className="actions">
-							{(r.running ? ["Restart", "Stop"] : ["Start"]).map((v) => (
-								<button
-									type="button"
-									key={v}
-									onClick={() => {
-										if (v === "Start" || confirm(`${v} resource ${r.name}?`))
-											void send("command", `${v.toLowerCase()} ${r.name}`);
-									}}
-								>
-									{v}
-								</button>
-							))}
+							{s.role === "operator" &&
+								(r.running ? ["Restart", "Stop"] : ["Start"]).map((v) => (
+									<button
+										type="button"
+										key={v}
+										onClick={async () => {
+											if (
+												v === "Start" ||
+												(await ask({
+													title: `${v} ${r.name}?`,
+													description:
+														"This may interrupt players using the resource.",
+													action: v,
+													danger: v === "Stop",
+												})) !== null
+											)
+												void send("command", `${v.toLowerCase()} ${r.name}`);
+										}}
+									>
+										{v}
+									</button>
+								))}
 						</div>
 					</div>
 				))}
@@ -137,7 +161,7 @@ export function Resources({ s, send }: Panel) {
 		</section>
 	);
 }
-export function Moderation({ s, send }: Panel) {
+export function Moderation({ s, send, ask }: Panel) {
 	const [message, set] = useState("");
 	const command = (v: string) => send("command", v);
 	return (
@@ -162,8 +186,7 @@ export function Moderation({ s, send }: Panel) {
 				</form>
 				<h2>Access control</h2>
 				<p>
-					Results appear in the console below. Use Players to kick, ban or
-					invite a connected player.
+					Results appear below. Open Players to kick or ban a connected player.
 				</p>
 				<div className="actions">
 					{Object.entries({
@@ -172,36 +195,50 @@ export function Moderation({ s, send }: Panel) {
 						Refusals: "whitelist refused",
 						"Enable whitelist": "whitelist on",
 						"Open server": "whitelist off",
-					}).map(([label, v]) => (
-						<button
-							type="button"
-							key={v}
-							onClick={() => {
-								if (
-									v === "whitelist on" &&
-									!confirm(
-										"Invite everyone currently connected and enable the whitelist?",
+					})
+						.filter(([, v]) => s.role === "operator" || v === "bans")
+						.map(([label, v]) => (
+							<button
+								type="button"
+								key={v}
+								onClick={async () => {
+									if (
+										(v === "whitelist on" || v === "whitelist off") &&
+										(await ask({
+											title: label,
+											description:
+												v === "whitelist on"
+													? "Invite everyone currently connected and enable the whitelist?"
+													: "Disable the whitelist? Anyone can join.",
+											action: label,
+											danger: true,
+										})) === null
 									)
-								)
-									return;
-								if (
-									v === "whitelist off" &&
-									!confirm("Disable the whitelist? Anyone can join.")
-								)
-									return;
-								void command(v);
-							}}
-						>
-							{label}
-						</button>
-					))}
-					{["Unban", "Remove invitation"].map((v) => (
+										return;
+									void command(v);
+								}}
+							>
+								{label}
+							</button>
+						))}
+					{(s.role === "operator"
+						? ["Unban", "Remove invitation"]
+						: ["Unban"]
+					).map((v) => (
 						<button
 							type="button"
 							key={v}
-							onClick={() => {
-								const n = prompt(`${v} by record number (not the player ID)`);
-								if (n && /^\d+$/.test(n) && confirm(`${v} record ${n}?`))
+							onClick={async () => {
+								const n = await ask({
+									title: v,
+									description:
+										"Enter the record number from the list, which differs from the player ID.",
+									field: "Record number",
+									number: true,
+									action: v,
+									danger: true,
+								});
+								if (n && /^\d+$/.test(n))
 									void command(
 										(v === "Unban" ? "unban " : "whitelist remove ") + n,
 									);
@@ -212,7 +249,7 @@ export function Moderation({ s, send }: Panel) {
 					))}
 				</div>
 			</section>
-			<Console s={s} send={send} />
+			<Console s={s} ask={ask} send={send} />
 		</>
 	);
 }

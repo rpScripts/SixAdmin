@@ -272,7 +272,6 @@ h2 {
 	vector-effect: non-scaling-stroke;
 }
 .plot polyline {
-	stroke: var(--accent);
 	stroke-width: 3;
 	vector-effect: non-scaling-stroke;
 	fill: none;
@@ -508,5 +507,148 @@ input:disabled {
 	}
 	.logs {
 		font-size: 11px;
+	}
+}
+.stat {
+	justify-content: flex-start;
+	text-align: left;
+	font-weight: 450;
+}
+.stat:disabled {
+	opacity: 1;
+}
+.stat:disabled:hover {
+	background: var(--panel);
+}
+.stat[aria-pressed="true"] {
+	border-color: #b76120;
+	background: #1f1815;
+}
+.stat:nth-child(2) svg {
+	color: #60c3fc;
+}
+.stat:nth-child(3) svg {
+	color: #67dfa8;
+}
+.stat:nth-child(4) svg {
+	color: #b4a1f9;
+}
+.stat:nth-child(2)[aria-pressed="true"] {
+	border-color: #4089b5;
+	background: #0e202e;
+}
+.stat:nth-child(3)[aria-pressed="true"] {
+	border-color: #3b9673;
+	background: #10221f;
+}
+.graphbar {
+	padding: 0;
+	border: 0;
+}
+.graphbar button {
+	padding: 5px 12px;
+	font-size: 12px;
+}
+.graphbar [aria-pressed="true"] {
+	color: white;
+	border-color: #646f80;
+	background: #2a3442;
+}
+.account {
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.logout .account small {
+	font-size: 11px;
+	text-transform: capitalize;
+}
+.schedule {
+	flex-wrap: wrap;
+}
+.schedule input {
+	margin-left: 10px;
+}
+.upcoming,
+.event {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.upcoming {
+	color: #91d6ff;
+	font-size: 13px;
+}
+.event {
+	display: grid;
+	grid-template-columns: 1.2fr 1fr 2fr 0.7fr;
+	border-top: 1px solid var(--line);
+	padding-top: 14px;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+.event time {
+	color: var(--dim);
+}
+.event b {
+	font-weight: 550;
+}
+dialog {
+	background: var(--panel);
+	color: white;
+	border: 1px solid #444d5c;
+	border-radius: 14px;
+	padding: 24px;
+	width: min(430px, 92vw);
+}
+dialog::backdrop {
+	background: #02060bcc;
+}
+.question {
+	display: grid;
+	gap: 20px;
+	overflow-wrap: anywhere;
+}
+.question p {
+	line-height: 1.55;
+}
+.question input {
+	display: block;
+	width: 100%;
+	margin-top: 8px;
+}
+.question .actions {
+	justify-content: flex-end;
+}
+.destructive {
+	background: #b12f22;
+	border-color: #e6533e;
+}
+.destructive:hover {
+	background: #90261b;
+}
+@media (max-width: 900px) {
+	.logout {
+		padding: 12px 0;
+	}
+	.account {
+		max-width: 90px;
+	}
+}
+@media (max-width: 660px) {
+	.event {
+		grid-template-columns: 1.5fr 1fr;
+	}
+	.stat {
+		gap: 7px;
+	}
+	.logout {
+		gap: 7px;
+	}
+	nav {
+		overflow-x: auto;
+	}
+	nav button {
+		min-width: 57px;
 	}
 }

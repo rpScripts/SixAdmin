@@ -1,3 +1,4 @@
+import type { Ask } from "./dialog";
 export type Player = { name: string; id: number; key: string };
 export type Snapshot = {
 	name: string;
@@ -23,14 +24,20 @@ export type Snapshot = {
 		kib: number | null;
 	}[];
 	logs: [number, string][];
-	activity: [number, number][];
+	activity: [number, number, number, number][];
+	role: "operator" | "moderator" | "viewer";
+	username: string;
+	online?: number;
+	daily: string | null;
+	next: number | null;
+	audit: [number, number, string, string, string][];
 };
 export type Send = (
 	kind: string,
 	value?: string,
 	key?: string,
 ) => Promise<boolean>;
-export type Panel = { s: Snapshot; send: Send };
+export type Panel = { s: Snapshot; send: Send; ask: Ask };
 export const duration = (n: number) =>
 	n < 60
 		? `${Math.floor(n)}s`

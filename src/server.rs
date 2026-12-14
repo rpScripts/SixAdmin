@@ -142,7 +142,17 @@ impl Manager {
         #[cfg(unix)]
         cmd.process_group(0);
         #[cfg(windows)]
-        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE);
+        {
+            // Shells can pass an inherited ignore-Ctrl+C flag to this process.
+            // Clear it before starting SixM so its own handler receives the event.
+            use windows_sys::Win32::System::{
+                Console::SetConsoleCtrlHandler, Threading::CREATE_NEW_CONSOLE,
+            };
+            if unsafe { SetConsoleCtrlHandler(None, 0) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            cmd.creation_flags(CREATE_NEW_CONSOLE);
+        }
         let mut child = cmd.spawn()?;
         let (tx, rx) = mpsc::channel(512);
         pipe(child.stdout.take().unwrap(), tx.clone());
@@ -161,6 +171,10 @@ impl Manager {
             .and_then(Child::id)
             .ok_or_else(|| io::Error::other("No process"))?;
         signal(pid)?;
+        // Unblock the console reader as well. SixM only exits on a stop signal.
+        if let Some(child) = self.child.as_mut() {
+            drop(child.stdin.take());
+        }
         self.relaunch = restart;
         self.stop_at = Some(Instant::now());
         self.s.restart = None;

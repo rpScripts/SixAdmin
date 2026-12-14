@@ -50,7 +50,9 @@ def until(check, timeout=16):
             state = json.loads(line[6:])
             if check(state):
                 return state
-    raise TimeoutError(check)
+    raise TimeoutError((check, state["status"], len(state["resources"]),
+                        [row[3:] for row in state["audit"][:5]],
+                        any("stopping;" in line for _, line in state["logs"])))
 
 
 def logged(text):
@@ -296,7 +298,11 @@ with tempfile.TemporaryDirectory(prefix="SixAdmin QA ") as temp:
     try:
         exercise()
     finally:
-        panel.terminate()
+        if os.name == "nt" and panel.poll() is None:
+            # Release the disposable child image even if a test assertion fails.
+            sp.run(["taskkill", "/T", "/F", "/PID", str(panel.pid)], stdout=sp.DEVNULL)
+        else:
+            panel.terminate()
         panel.wait(timeout=25)
         for client in bots:
             if client.poll() is None:

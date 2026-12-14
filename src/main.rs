@@ -150,7 +150,8 @@ async fn events_handler(
             })
             .map(move |s| Ok::<_, Infallible>(Event::default().data(session.view(s)))),
     )
-    .keep_alive(KeepAlive::default())
+    // The supervisor awaits offline backups without publishing new snapshots.
+    .keep_alive(KeepAlive::new().interval(Duration::from_secs(2)))
 }
 async fn asset(uri: axum::http::Uri) -> Response {
     let path = match uri.path() {
@@ -275,4 +276,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _=manager.run(rx,updates,publish)=>{}
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn idle_backup_stream_keeps_readers_connected() {
+    // A snapshot can outlast the live client's five-second socket timeout.
+    let (_updates, events) = watch::channel("{}".to_owned());
+    let users = access::team("test fixture".into(), "{}").unwrap();
+    let session = Login::Legacy("test fixture".into()).verify(&users).unwrap();
+    let app = App {
+        public: watch::channel(None).1,
+        db: Default::default(),
+        address: String::new(),
+        users: Arc::new(Mutex::new(users)),
+        sessions: Arc::new(Mutex::new(vec![session.clone()])),
+        last_login: Default::default(),
+        events,
+        tx: mpsc::channel(1).0,
+    };
+    let mut stream = events_handler(State(app), Extension(session))
+        .await
+        .into_response()
+        .into_body()
+        .into_data_stream();
+    let first = stream.next().await.unwrap().unwrap();
+    assert!(first.starts_with(b"data: "));
+    let heartbeat = tokio::time::timeout(Duration::from_secs(5), stream.next())
+        .await
+        .expect("reader timed out waiting for an SSE comment")
+        .unwrap()
+        .unwrap();
+    assert!(heartbeat.starts_with(b":"));
 }

@@ -11,6 +11,10 @@ pub struct Action {
 }
 #[derive(Default, Serialize)]
 pub struct Snapshot {
+    pub appearance: crate::preferences::Appearance,
+    pub backup_time: Option<String>,
+    pub backup_next: Option<u64>,
+    pub backup_keep: usize,
     pub backups: Vec<crate::backup::Backup>,
     pub native_players: bool,
     pub native_resources: bool,

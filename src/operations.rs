@@ -18,6 +18,9 @@ pub fn next(time: &str, now: u64) -> Result<u64, String> {
 
 pub fn describe(a: &Action) -> String {
     match a.kind.as_str() {
+        "appearance" => "Dashboard appearance".into(),
+        "backup_schedule" if a.value.is_empty() => "Disable daily backup".into(),
+        "backup_schedule" => "Configure daily backup".into(),
         "backup" => "Create snapshot".into(),
         "verify" | "restore" => {
             format!("{} {}", a.kind, a.value.chars().take(8).collect::<String>())

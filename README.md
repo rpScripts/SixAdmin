@@ -2,9 +2,25 @@
 
 Self-hosted local dashboard for [SixM](https://github.com/traidy2222/sixm). Start a server, see who is online, act on a report and restart a resource from the same browser window. Independent community project. Early preview, tested against SixM build 191.
 
-[Build from source](#build) · [Run locally](#run) · [Test coverage](docs/verification.md) · [Report an issue](https://github.com/rpScripts/SixAdmin/issues)
+[Download preview installers](https://github.com/rpScripts/SixAdmin/releases) · [Build from source](#build) · [Run locally](#run) · [Test coverage](docs/verification.md) · [Report an issue](https://github.com/rpScripts/SixAdmin/issues)
 
 ![Live SixAdmin overview with process metrics, player activity and a streaming console](docs/overview.png)
+
+## Install on Windows or Linux
+
+Use the [latest preview](https://github.com/rpScripts/SixAdmin/releases) on an initialized, trusted SixM server. SixM is distributed separately. Start with a disposable server. Only one supervisor should control the folder.
+
+| Platform | Download | Start |
+| --- | --- | --- |
+| Windows x64 | `SixAdmin-Windows-x64.exe` | Double-click the executable. |
+| Linux x64 | `SixAdmin-Linux-x64` | Mark executable in Properties and open in a terminal, or run `chmod +x SixAdmin-Linux-x64 && ./SixAdmin-Linux-x64`. |
+
+1. Check the download against `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. Preview binaries are unsigned.
+2. Place the download beside `sixm-server` (Windows uses `sixm-server.exe`) and `server.toml`, then launch it. If launched elsewhere, paste the server folder when prompted. Use a writable local filesystem with hard-link support. No administrator privileges, service installation or package manager required.
+3. Choose and confirm a password of at least 12 characters. Sign in as `operator` at [the local dashboard](http://127.0.0.1:34120). Keep the terminal open. SixM stays stopped until you start it from the dashboard.
+4. Launch the installed `sixadmin` or `sixadmin.exe` next time. The password lasts for that session. For an unattended launch set `SIXADMIN_PASSWORD` through your secret manager and `SIXADMIN_NO_BROWSER=1`. For installation only, run the download with `--install "/path/to/server"`.
+
+Setup refuses to replace an existing binary. For updates stop SixM, exit SixAdmin, back up the directory and move the old panel executable aside before installing again. To uninstall, remove only the installed panel executable. The SQLite database, snapshots and server files stay in place.
 
 ## What works
 
@@ -15,7 +31,8 @@ Self-hosted local dashboard for [SixM](https://github.com/traidy2222/sixm). Star
 - **Moderation** — announcements, ban lists, unban by record number, whitelist controls, invitations and recent refusals. Enabling the whitelist invites everyone currently connected.
 - **Resources** — find, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
 - **Operations** — schedule a daily restart in UTC, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
-- **Backups** — create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
+- **Appearance** — preview custom accent colors, four typefaces and five text sizes for your team.
+- **Backups** — schedule daily snapshots with optional rotation, create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
 - **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session.
 
 ## Screenshots
@@ -37,9 +54,23 @@ Captured on a local SixM server with disposable headless clients. Select a scree
 
 </details>
 
-## Offline recovery
+## Dashboard appearance
 
-![Verified restore and its automatic recovery point](docs/backups.png)
+Operators can open **Appearance**, pick a preset or custom color and preview the typeface and size. Save to apply the theme to all signed-in sessions. The panel rejects dark accents that would make controls hard to read. Choose **Defaults** and save to return to Inter and orange.
+
+![Dashboard appearance editor and live preview](docs/appearance.png)
+
+## Automatic backups
+
+In **Backups**, pick a daily UTC time and confirm the restart and retention policy. The next run appears in local time. Use a different time from the daily restart. Leave enough time between the two jobs.
+
+- A running server gets a chat warning up to 60 seconds ahead. SixAdmin stops it, waits for a clean exit, takes and verifies a local snapshot, then starts it again. A stopped server stays stopped. The panel must stay open. Missed runs are not replayed.
+- Cancel the countdown to skip today's run. An overlapping restart or unclean shutdown can skip a backup. Check **Operations** for the outcome. A failed backup does not prevent a planned relaunch.
+- **Keep all** is the default. Optionally keep the latest 7, 14 or 30 automatic snapshots. Rotation runs after a verified snapshot and leaves manual and pre-restore snapshots alone. Monitor free space and keep separate off-device copies.
+
+![Daily backup settings and verified automatic snapshot](docs/backups.png)
+
+## Offline recovery
 
 1. Stop SixM in the panel. Ensure no other processes are writing to this instance. Sign in as an operator and open **Backups**.
 2. Choose **Create snapshot**, then **Verify**. Keep enough free space for a staged copy and a full safety snapshot during restore.
@@ -47,7 +78,7 @@ Captured on a local SixM server with disposable headless clients. Select a scree
 
 The default layout includes `server.toml`, `admins.txt`, `names.txt`, `bans.json`, `whitelist.json`, `whitelist-enabled.json`, `sixm-server.character-names.json`, `resources/` and `data/`. Linked files and custom resource or key paths are unsupported. Back up server identity keys, certificates, the executable, external databases and the panel database separately.
 
-Snapshots in `.sixadmin-backups/` can contain private data and executable resources. Protect them and keep a separate off-device copy. SHA-256 checks detect differences from the manifest. They cannot authenticate the manifest itself. Only restore trusted snapshots. Retention is manual.
+Snapshots in `.sixadmin-backups/` can contain private data and executable resources. Protect them and keep a separate off-device copy. SHA-256 checks detect differences from the manifest. They cannot authenticate the manifest itself. Only restore trusted snapshots. Manual and pre-restore copies require manual retention.
 
 Replacement happens one path at a time. If interrupted, SixAdmin blocks startup when it sees `.sixadmin-backups/restore-in-progress`. Keep the server stopped, copy the entire directory including hidden files elsewhere, and use the marker to locate the safety snapshot and staged originals. Recover the covered paths from a verified consistent copy and check them against the manifest before clearing the marker.
 
@@ -127,7 +158,7 @@ SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allow
 
 The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Database operations, granting admins, arbitrary shell commands and automatic updates are outside this panel.
 
-Profiles, notes, the daily schedule and activity records persist in `sixadmin.sqlite3` next to the server. Protect that directory, back it up while stopped and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.
+Profiles, notes, schedules, appearance and activity records persist in `sixadmin.sqlite3` next to the server. Protect that directory, back it up while stopped and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.
 
 ## Verify
 
@@ -140,14 +171,14 @@ cargo test --locked
 cargo build --locked --release
 ```
 
-For the optional live test on macOS or Linux, install Python 3 and pgrep, stop any local SixAdmin instance and free TCP 34120 and UDP 39148. Build the [tested SixM revision](https://github.com/traidy2222/sixm/tree/28f5469c54c106a61714d628d678f08ec5fd928b) with `cargo build -p sixm-server` in the upstream checkout. Run this from SixAdmin:
+For the live test, install Python 3 and (on macOS or Linux) pgrep, stop any local SixAdmin instance and free TCP 34120 and UDP 39148. Build the [tested SixM revision](https://github.com/traidy2222/sixm/tree/28f5469c54c106a61714d628d678f08ec5fd928b) with `cargo build -p sixm-server` in the upstream checkout. Run this from SixAdmin:
 
 ```sh
 python3 tests/live.py /path/to/sixm/target/debug/sixm-server --legacy
 # Use --native instead when testing the status patch from SixM PR 240.
 ```
 
-The test copies the supplied executable into a disposable directory, creates a fresh configuration, connects SixM headless clients, exercises moderation and resource controls, and deliberately kills the test child to verify recovery. It never uses the original server directory for data.
+The test copies the supplied executable into a disposable directory, creates a fresh configuration, connects SixM headless clients, exercises moderation and resource controls, checks scheduled backup and restore, and on Unix kills the test child to verify recovery. It never uses the original server directory for data.
 
 ## Roadmap
 

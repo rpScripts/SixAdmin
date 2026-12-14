@@ -1,6 +1,15 @@
 import type { Ask } from "./dialog";
 export type Player = { name: string; id: number; key: string };
+export type Theme = {
+	accent: string;
+	font: "inter" | "system" | "mono" | "serif";
+	size: number;
+};
 export type Snapshot = {
+	appearance: Theme;
+	backup_time: string | null;
+	backup_next: number | null;
+	backup_keep: number;
 	name: string;
 	status: string;
 	slots: number | null;
@@ -38,6 +47,7 @@ export type Snapshot = {
 		bytes: number;
 		files: number;
 		safety: boolean;
+		automatic: boolean;
 	}[];
 	audit: [number, number, string, string, string][];
 };

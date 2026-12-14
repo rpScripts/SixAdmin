@@ -1,8 +1,10 @@
 mod access;
 mod backup;
+mod setup;
 use access::{Login, Session, Team};
 use axum::Extension;
 mod operations;
+mod preferences;
 mod server;
 mod state;
 use axum::{
@@ -19,7 +21,6 @@ use axum::{
 };
 use std::{
     convert::Infallible,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -177,18 +178,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Ok(server::interrupt(pid)?);
     }
-    let exe = PathBuf::from(
-        std::env::args_os()
-            .nth(1)
-            .ok_or("Usage: sixadmin <path to sixm-server>")?,
-    )
-    .canonicalize()?;
+    let Some((exe, interactive)) = setup::launch()? else {
+        return Ok(());
+    };
+    let exe = exe.canonicalize()?;
     if !exe.is_file() || !exe.parent().unwrap().join("server.toml").is_file() {
         return Err(
             "Expected a server executable beside server.toml. Run sixm-server init first.".into(),
         );
     }
-    let password = std::env::var("SIXADMIN_PASSWORD").unwrap_or_default();
+    let password = match std::env::var("SIXADMIN_PASSWORD") {
+        Ok(value) => value,
+        Err(_) if interactive => setup::password()?,
+        Err(_) => String::new(),
+    };
     if password.trim().len() < 12 {
         return Err("Set SIXADMIN_PASSWORD to at least 12 characters.".into());
     }
@@ -234,6 +237,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(app);
     let manager = server::Manager::new(exe)?;
     println!("SixAdmin • http://{address}");
+    if interactive && std::env::var_os("SIXADMIN_NO_BROWSER").is_none() {
+        setup::browser();
+    }
     tokio::select! {
         result=axum::serve(socket,router).into_future()=>result?,
         _=manager.run(rx,updates)=>{}

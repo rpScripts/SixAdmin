@@ -82,7 +82,9 @@ export function Operations({ s, send }: Panel) {
 						<b>{action}</b>
 						<span
 							className={
-								["Rejected", "Crash"].includes(result) ? "warn" : "good"
+								["Rejected", "Crash", "Failed", "Skipped"].includes(result)
+									? "warn"
+									: "good"
 							}
 						>
 							{result}

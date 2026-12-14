@@ -1,6 +1,6 @@
 [package]
 name = "sixadmin"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -19,6 +19,7 @@ rust-embed = "8"
 rand = "0.9"
 subtle = "2"
 tokio-stream = {version="0.1", features=["sync"]}
+rpassword = "7.5.5"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 [target.'cfg(windows)'.dependencies]

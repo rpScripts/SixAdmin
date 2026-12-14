@@ -19,7 +19,7 @@ export function Overview({ s }: { s: Snapshot }) {
 	const values = samples.map((p) => p[metric]);
 	const max = Math.ceil(Math.max(4, ...values) / 4) * 4;
 	const labels = ["", "Player activity", "CPU usage (%)", "Memory (MB)"];
-	const colors = ["", "#ff8426", "#60c3fc", "#67dfa8"];
+	const colors = ["", "var(--accent)", "#60c3fc", "#67dfa8"];
 	const points = samples.map(([t], i) => [
 		Math.max(0, 1000 - ((last - t) * 1000) / windowSize),
 		145 - (values[i] * 140) / max,

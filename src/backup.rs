@@ -30,6 +30,8 @@ pub struct Backup {
     pub files: usize,
     pub bytes: u64,
     pub safety: bool,
+    #[serde(default)]
+    pub automatic: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -204,7 +206,7 @@ fn validate_layout(root: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-fn create(root: &Path, safety: bool) -> io::Result<String> {
+fn create(root: &Path, safety: bool, automatic: bool) -> io::Result<String> {
     validate_layout(root)?;
     let base = store(root)?;
     let id = format!("{:032x}", rand::random::<u128>());
@@ -225,6 +227,7 @@ fn create(root: &Path, safety: bool) -> io::Result<String> {
         files: tree.values().flatten().count(),
         bytes: tree.values().flatten().map(|v| v.0).sum(),
         safety,
+        automatic,
     };
     let manifest = File::create_new(temp.join("manifest.json"))?;
     serde_json::to_writer(&manifest, &Manifest { summary, tree })?;
@@ -257,7 +260,7 @@ fn restore(root: &Path, id: &str) -> io::Result<()> {
     mkdir(&old)?;
     check(&selected, Some(&incoming))?;
     validate_layout(&incoming)?;
-    let safety = create(root, true)?;
+    let safety = create(root, true, false)?;
     let before = load(&base.join(&safety))?.tree;
     let after = load(&selected)?.tree;
     if scan(root, None)? != before {
@@ -303,11 +306,31 @@ fn restore(root: &Path, id: &str) -> io::Result<()> {
     fs::remove_dir_all(staging)?;
     Ok(())
 }
+pub fn automatic(root: &Path, keep: usize) -> io::Result<Vec<Backup>> {
+    ready(root)?;
+    let id = create(root, false, true)?;
+    let base = store(root)?;
+    check(&base.join(&id), None)?;
+    if keep > 0 {
+        // Only expire intact automatic snapshots after the new one was verified.
+        for item in list(root)?
+            .iter()
+            .filter(|b| b.automatic && !b.safety && b.id != id)
+            .skip(keep - 1)
+        {
+            let path = base.join(&item.id);
+            check(&path, None)?;
+            fs::remove_dir_all(path)?;
+        }
+    }
+    list(root)
+}
+
 pub fn run(root: &Path, action: &str, id: &str) -> io::Result<Vec<Backup>> {
     ready(root)?;
     match action {
         "backup" => {
-            create(root, false)?;
+            create(root, false, false)?;
         }
         "verify" if valid(id) => check(&store(root)?.join(id), None)?,
         "restore" if valid(id) => restore(root, id)?,
@@ -321,12 +344,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rotation_preserves_other_snapshots() -> io::Result<()> {
+        let root = std::env::temp_dir().join(format!("sixadmin-{:032x}", rand::random::<u128>()));
+        mkdir(&root)?;
+        fs::write(root.join("server.toml"), "# ok")?;
+        let manual = create(&root, false, false)?;
+        let safety = create(&root, true, false)?;
+        automatic(&root, 0)?;
+        let items = automatic(&root, 1)?;
+        assert_eq!(items.len(), 3);
+        assert!(items.iter().any(|b| b.id == manual));
+        assert!(items.iter().any(|b| b.id == safety));
+        fs::remove_dir_all(root)
+    }
+    #[test]
     fn reject_invalid_snapshots_before_replacing_live_files() -> io::Result<()> {
         let root = std::env::temp_dir().join(format!("sixadmin-{:032x}", rand::random::<u128>()));
         mkdir(&root)?;
         let config = root.join("server.toml");
         fs::write(&config, "# original")?;
-        let id = create(&root, false).expect("create snapshot");
+        let id = create(&root, false, false).expect("create snapshot");
         fs::write(&config, "# live")?;
         let snapshots = run(&root, "restore", &id).expect("restore original");
         assert_eq!(fs::read_to_string(&config)?, "# original");
@@ -341,7 +378,7 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&config, root.join("data"))?;
-            assert!(create(&root, false).is_err());
+            assert!(create(&root, false, false).is_err());
         }
         fs::write(base.join("restore-in-progress"), "interrupted")?;
         assert!(ready(&root).is_err());

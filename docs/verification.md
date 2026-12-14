@@ -10,14 +10,20 @@ The first end-to-end pass used Apple Silicon macOS, the release build of SixAdmi
 | Resources | 18 discovered. Stopped, started and restarted the stock bug resource. |
 | Access | Anonymous events and incorrect password rejected, foreign origin rejected, multiline and unsupported commands rejected, logout invalidates access. |
 
-Run the reproducible integration suite in [tests/live.py](../tests/live.py) after changing the parser or supervisor. CI compiles and checks the panel separately. A successful build alone does not establish interactive support on another OS.
+Run the reproducible integration suite in [tests/live.py](../tests/live.py) after changing the parser or supervisor. Windows and Linux CI also build the pinned upstream server and run the live installer suite before uploading binaries. A successful build alone does not establish interactive support on another OS.
 
 The expanded suite also passed with a stock SixM test server inside a Linux ARM64 container. It checks three separate sessions, filtered event streams, operator actions, rejected moderator and viewer mutations, independent logout, a persisted schedule and activity entries. The browser test set a UTC restart for the next minute, observed the countdown and shutdown, and confirmed the server returned with the following day selected.
 
-Still untested with a graphical game client, remote players, long-running production load and native Windows process control. No endorsement by the SixM or txAdmin teams is implied.
+A graphical game client, remote players, a Windows desktop session and long-running production load remain outside these tests. No endorsement by the SixM or txAdmin teams is implied.
 
 ## Recovery and status preview
 
 On Apple Silicon, the live suite passed with both stock build 191 and [the proposed JSON commands](https://github.com/traidy2222/sixm/pull/240) at c065fe9. The patched server also passed on Linux ARM64. Each run restored a SQLite fixture, checked the pre-restore recovery point, rejected a modified backup and reconnected a headless client. The JSON commands cover player and resource listings only.
 
 An operator also created, verified and restored a snapshot in Chromium. A local configuration edit disappeared after restore and a pre-restore entry appeared. Restarting showed Native JSON and disabled the backup controls. The recovery page fit a 390-pixel viewport. Power-loss recovery and large datasets remain untested.
+
+## Portable setup, schedules and appearance
+
+The installer suite uses a disposable, initialized folder containing spaces. It checks installation, refusal to overwrite, unchanged configuration, startup of the installed binary, operator preferences, role restrictions, cancellation of a scheduled backup and a second countdown that reaches its actual UTC time. It checks the resulting automatic snapshot, relaunch, verification and restore. The Unix suite also exercises crash recovery.
+
+In Chromium, an operator changed the accent, font and size. A separate viewer received the same accent. At 390 × 844 the appearance editor, backup schedule and overview fit horizontally with monospace at 17 px. An offline scheduled backup produced a verified automatic recovery point and left the server stopped. The screenshots use disposable data.

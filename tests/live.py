@@ -1,4 +1,4 @@
-"""Isolated integration test with real SixM and its own headless client (Unix)."""
+"""Isolated installer and server integration test with real SixM headless clients."""
 from http.cookiejar import CookieJar
 import json
 import os
@@ -82,8 +82,14 @@ def exercise():
     request("/login", password).close()
     events = request("/api/events")
     until(lambda s: s["status"] == "Stopped")
+    theme = {"font": "system", "size": 16, "accent": "#66e2bf"}
+    action("appearance", json.dumps(theme))
+    until(lambda s: s["appearance"] == theme)
+    action("appearance", "{}", status=400)
+    action("backup_schedule", "23:00/2", status=400)
     action("schedule", "25:00", status=400)
     action("schedule", "04:10")
+    action("backup_schedule", "04:10/7", status=400)
     until(lambda s: s["daily"] == "04:10" and s["next"])
     action("schedule", "")
     until(lambda s: s["next"] is None)
@@ -128,6 +134,9 @@ def exercise():
         action("restore", "a" * 32, status=403)
         assert not limited["backups"]
         action("schedule", "12:00", status=403)
+        action("backup_schedule", "12:00/7", status=403)
+        action("appearance", json.dumps(theme), status=403)
+        assert limited["appearance"] == theme
         command("stop chat", status=403)
         if name == "watch":
             assert limited["online"] == 1 and not limited["players"] and not limited["logs"]
@@ -177,10 +186,12 @@ def exercise():
     action("restart", "0")
     until(lambda s: s["status"] == "Stopping")
     until(lambda s: s["status"] == "Running" and s["resources"])
-    child = sp.check_output(["pgrep", "-P", str(panel.pid), "-x", "sixm-server"])
-    os.kill(int(child), signal.SIGKILL)
-    logged("Unexpected exit")
-    until(lambda s: s["status"] == "Running" and s["resources"])
+    if os.name != "nt":
+        child = sp.check_output(["pgrep", "-P", str(panel.pid), "-x", "sixm-server"])
+        os.kill(int(child), signal.SIGKILL)
+        logged("Unexpected exit")
+        until(lambda s: s["status"] == "Running" and s["resources"])
+        print("PASS crash recovery")
     action("stop")
     until(lambda s: s["status"] == "Stopped")
     # Round-trip files with the real process stopped, including a real SQLite database.
@@ -225,15 +236,38 @@ def exercise():
     action("stop")
     until(lambda s: s["status"] == "Stopped")
     print("PASS snapshot, SQL round-trip, safety restore, tamper rejection and bot rejoin")
+    action("start")
+    until(lambda s: s["status"] == "Running")
+    bot()
+    until(lambda s: s["players"])
+    due = (int(time.time()) + 70) // 60 * 60
+    daily = time.strftime("%H:%M", time.gmtime(due))
+    action("backup_schedule", daily + "/7")
+    until(lambda s: s["backup_next"] == due and s["restart"] == due, 18)
+    action("cancel")
+    until(lambda s: s["backup_next"] == due + 86400 and not s["restart"])
+    action("backup_schedule", daily + "/7")
+    until(lambda s: s["restart"] == due)
+    until(lambda s: s["status"] == "Stopping", 80)
+    restored = until(lambda s: s["status"] == "Running" and s["resources"], 35)
+    auto = next(b for b in restored["backups"] if b["automatic"])
+    assert restored["backup_next"] == due + 86400 and restored["backup_keep"] == 7
+    action("backup_schedule", "")
+    action("stop")
+    until(lambda s: s["status"] == "Stopped" and s["backup_next"] is None)
+    action("verify", auto["id"])
+    action("restore", auto["id"])
+    print("PASS automatic backup, cancellation, relaunch, verification and restore")
     request("/api/logout", {}).close()
     request("/api/events", status=401).close()
     events.close()
-    print("PASS delayed restart, cancel, restart, crash recovery, stop and logout")
+    print("PASS delayed restart, cancel, restart, stop and logout")
 
 
-with tempfile.TemporaryDirectory() as temp:
+with tempfile.TemporaryDirectory(prefix="SixAdmin QA ") as temp:
     root = Path(temp)
-    server = root / "sixm-server"
+    suffix = ".exe" if os.name == "nt" else ""
+    server = root / ("sixm-server" + suffix)
     shutil.copy2(sys.argv[1], server)
     sp.run([server, "init"], cwd=root, check=True, stdout=sp.DEVNULL)
     config = root / "server.toml"
@@ -247,8 +281,18 @@ with tempfile.TemporaryDirectory() as temp:
     team = {"watch": {"role":"viewer","password":secrets.token_urlsafe(24)},
             "staff": {"role":"moderator","password":secrets.token_urlsafe(24)}}
     bots = []
-    panel = sp.Popen(["target/release/sixadmin", server],
-                     env=dict(os.environ, SIXADMIN_PASSWORD=password, SIXADMIN_TEAM=json.dumps(team)))
+    installer = os.environ.get("TEST_INSTALLER", "target/release/sixadmin" + suffix)
+    cmd = [installer, "--install", root]
+    before = config.read_bytes()
+    sp.run(cmd, check=True)
+    assert config.read_bytes() == before
+    installed = root / ("sixadmin" + suffix)
+    assert sp.run(cmd, stderr=sp.PIPE).returncode != 0
+    assert config.read_text() == text
+    print("PASS portable install and overwrite protection")
+    panel = sp.Popen([installed], cwd=root,
+                     env=dict(os.environ, SIXADMIN_NO_BROWSER="1", SIXADMIN_PASSWORD=password,
+                              SIXADMIN_TEAM=json.dumps(team)))
     try:
         exercise()
     finally:

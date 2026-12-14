@@ -2,6 +2,7 @@ import { useQuestion } from "./dialog";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+	Palette,
 	Layers,
 	CalendarClock,
 	DatabaseBackup,
@@ -20,6 +21,7 @@ import {
 import { type Snapshot, type Send, post } from "./model";
 import { Console, Overview } from "./dashboard";
 import { Players, Moderation, Resources } from "./management";
+import { Appearance, themeStyle } from "./appearance";
 import { Backups } from "./backups";
 import { Operations } from "./operations";
 import "./style.css";
@@ -31,6 +33,7 @@ const tabs = {
 	Resources: Puzzle,
 	Operations: CalendarClock,
 	Backups: DatabaseBackup,
+	Appearance: Palette,
 };
 const brand = (
 	<div className="brand">
@@ -123,7 +126,7 @@ function App() {
 	const running = s.status === "Running";
 	const panel = { s, send, ask };
 	return (
-		<div className="app">
+		<div className="app" style={themeStyle(s.appearance)}>
 			{dialog}
 			<aside>
 				{brand}
@@ -200,8 +203,9 @@ function App() {
 							{running &&
 								(s.restart ? (
 									<button type="button" onClick={() => send("cancel")}>
-										Cancel restart ·{" "}
-										{Math.max(0, s.restart - Math.floor(Date.now() / 1000))}s
+										{"Cancel " +
+											(s.backup_next === s.restart ? "backup" : "restart")}{" "}
+										· {Math.max(0, s.restart - Math.floor(Date.now() / 1000))}s
 									</button>
 								) : (
 									<button
@@ -275,6 +279,7 @@ function App() {
 				{tab === "Console" && <Console full {...panel} />}
 				{tab === "Players" && <Players {...panel} />}
 				{tab === "Moderation" && <Moderation {...panel} />}
+				{tab === "Appearance" && operator && <Appearance {...panel} />}
 				{tab === "Backups" && operator && <Backups {...panel} />}
 				{tab === "Operations" && operator && <Operations {...panel} />}
 				{tab === "Resources" && <Resources {...panel} />}

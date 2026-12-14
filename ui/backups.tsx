@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { Archive, ShieldCheck, RotateCcw } from "lucide-react";
+import { CalendarClock, Archive, ShieldCheck, RotateCcw } from "lucide-react";
 import type { Panel } from "./model";
 
 export function Backups({ s, ask, send }: Panel) {
+	const [time, edit] = useState(s.backup_time ?? "03:00");
+	const [keep, retain] = useState(s.backup_keep);
 	const [pending, busy] = useState(false);
 	const [notice, report] = useState("");
 	const stopped = ["Stopped", "Failed"].includes(s.status);
@@ -35,6 +37,83 @@ export function Backups({ s, ask, send }: Panel) {
 	}
 	return (
 		<>
+			<section className="card list">
+				<h2>
+					<CalendarClock />
+					Daily backup <small>{s.backup_time ? "Enabled" : "Off"}</small>
+				</h2>
+				<p>
+					Keep SixAdmin open. Running servers warn players up to a minute ahead,
+					stop for the snapshot and restart. Stopped servers stay offline.
+				</p>
+				<form
+					className="schedule"
+					onSubmit={async (e) => {
+						e.preventDefault();
+						if (
+							(await ask({
+								title: "Schedule daily backup?",
+								description:
+									"A running server will restart at " +
+									time +
+									" UTC. " +
+									(keep
+										? "After a verified backup, older automatic snapshots beyond the latest " +
+											keep +
+											" will be deleted."
+										: "All snapshots will be kept."),
+								action: "Save schedule",
+								danger: true,
+							})) !== null
+						)
+							await send("backup_schedule", time + "/" + keep);
+					}}
+				>
+					<label>
+						Time (UTC){" "}
+						<input
+							aria-label="Daily backup time UTC"
+							type="time"
+							required
+							value={time}
+							onChange={(e) => edit(e.target.value)}
+						/>
+					</label>
+					<label>
+						Automatic snapshots{" "}
+						<select
+							value={keep}
+							onChange={(e) => retain(Number(e.target.value))}
+						>
+							{[0, 7, 14, 30].map((n) => (
+								<option key={n} value={n}>
+									{n ? "Keep latest " + n : "Keep all"}
+								</option>
+							))}
+						</select>
+					</label>
+					<button
+						className="primary"
+						type="submit"
+						disabled={
+							pending || (time === s.backup_time && keep === s.backup_keep)
+						}
+					>
+						{s.backup_time ? "Save schedule" : "Enable daily backup"}
+					</button>
+					{s.backup_time && (
+						<button type="button" onClick={() => send("backup_schedule", "")}>
+							Disable
+						</button>
+					)}
+				</form>
+				{s.backup_next && (
+					<div className="upcoming">
+						Next · {new Date(s.backup_next * 1000).toLocaleString()} local ·{" "}
+						{s.backup_keep ? "Keep latest " + s.backup_keep : "Keep all"}
+					</div>
+				)}
+			</section>
 			<section className="card list">
 				<h2>
 					<Archive />
@@ -76,7 +155,7 @@ export function Backups({ s, ask, send }: Panel) {
 						<div>
 							<b>
 								{new Date(b.at * 1000).toLocaleString()}{" "}
-								{b.safety ? "· Pre-restore" : ""}
+								{b.safety ? "· Pre-restore" : b.automatic ? "· Automatic" : ""}
 							</b>
 							<small>
 								{b.id.slice(0, 8)} · {b.files} files ·{" "}

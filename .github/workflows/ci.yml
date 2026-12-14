@@ -24,3 +24,35 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
+      - name: Fetch stock SixM build 191 for installer verification
+        if: runner.os != 'macOS'
+        uses: actions/checkout@v7
+        with:
+          repository: traidy2222/sixm
+          ref: 28f5469c54c106a61714d628d678f08ec5fd928b
+          persist-credentials: false
+          path: upstream
+      - name: Build test server
+        if: runner.os != 'macOS'
+        working-directory: upstream
+        run: cargo build --locked -p sixm-server
+      - name: Exercise portable installer with real SixM
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          suffix=''
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          mkdir bundles
+          export TEST_INSTALLER="bundles/SixAdmin-$RUNNER_OS-x64$suffix"
+          cp "target/release/sixadmin$suffix" "$TEST_INSTALLER"
+          python -u tests/live.py "upstream/target/debug/sixm-server$suffix" --legacy
+          cd bundles
+          sha256sum SixAdmin-* > "$RUNNER_OS.sha256"
+      - name: Save tested installers
+        if: runner.os != 'macOS' && github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: SixAdmin-${{ runner.os }}-x64
+          path: bundles/
+          if-no-files-found: error

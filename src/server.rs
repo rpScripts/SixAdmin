@@ -24,6 +24,8 @@ pub struct Manager {
     started: Instant,
     stop_at: Option<Instant>,
     relaunch: bool,
+    backup_on_exit: bool,
+    backup_countdown: bool,
     failures: u8,
     retry: Option<Instant>,
     last_sample: u64,
@@ -61,11 +63,14 @@ impl Manager {
             started: Instant::now(),
             stop_at: None,
             relaunch: false,
+            backup_on_exit: false,
+            backup_countdown: false,
             failures: 0,
             retry: None,
             last_sample: 0,
         };
         operations::init(&m.db, &mut m.s, now())?;
+        crate::preferences::init(&m.db, &mut m.s, now())?;
         m.settings();
         m.s.backups = crate::backup::list(m.exe.parent().unwrap())?;
         m.history()?;
@@ -159,6 +164,7 @@ impl Manager {
         self.relaunch = restart;
         self.stop_at = Some(Instant::now());
         self.s.restart = None;
+        self.backup_countdown = false;
         self.s.status = "Stopping";
         self.s.log("Waiting for SixM to shut down…");
         Ok(())
@@ -206,7 +212,19 @@ impl Manager {
                 self.settings();
             }
 
+            "appearance" | "backup_schedule" => {
+                let cancel = a.kind == "backup_schedule" && self.backup_countdown;
+                crate::preferences::save(&self.db, &mut self.s, &a.kind, &a.value, now())?;
+                if cancel {
+                    self.backup_countdown = false;
+                    self.s.restart = None;
+                    let _ = self.write("say Backup restart cancelled").await;
+                }
+            }
             "schedule" => {
+                if self.s.backup_time.as_deref() == Some(&a.value) {
+                    return Err("Use a different time from the daily backup.".into());
+                }
                 let time = (!a.value.is_empty()).then_some(a.value);
                 let next = time
                     .as_ref()
@@ -253,6 +271,11 @@ impl Manager {
                 }
             }
             "cancel" if self.s.restart.is_some() => {
+                if self.backup_countdown {
+                    self.s.backup_next = self.s.backup_next.map(|at| at + 86400);
+                    self.backup_countdown = false;
+                    self.record("system", "Daily backup", "Cancelled");
+                }
                 if self.s.restart == self.s.next {
                     self.s.next = self.s.next.map(|at| at + 86400)
                 }
@@ -348,6 +371,7 @@ impl Manager {
         self.s.resources.clear();
         self.s.pending = None;
         self.s.restart = None;
+        self.backup_countdown = false;
         self.s.log("SixM exited.");
         self.record(
             "system",
@@ -377,12 +401,70 @@ impl Manager {
             self.s.status = "Restarting"
         }
     }
+    async fn automatic(&mut self) {
+        let dir = self.exe.parent().unwrap().to_owned();
+        let keep = self.s.backup_keep;
+        let result = tokio::task::spawn_blocking(move || crate::backup::automatic(&dir, keep))
+            .await
+            .map_err(io::Error::other)
+            .and_then(|v| v);
+        match result {
+            Ok(items) => {
+                self.s.backups = items;
+                self.record("system", "Daily backup", "Verified");
+                self.s.log("Daily backup verified.");
+            }
+            Err(e) => {
+                self.s.log(&format!("Daily backup failed: {e}"));
+                if let Ok(items) = crate::backup::list(self.exe.parent().unwrap()) {
+                    self.s.backups = items
+                }
+                self.record("system", "Daily backup", "Failed");
+            }
+        }
+    }
+    async fn backup_tick(&mut self, t: u64) -> io::Result<()> {
+        let Some(at) = self.s.backup_next else {
+            return Ok(());
+        };
+        if t >= at {
+            self.s.backup_next = self
+                .s
+                .backup_time
+                .as_deref()
+                .and_then(|v| operations::next(v, t).ok());
+            if self.backup_countdown {
+                self.backup_countdown = false;
+                self.s.restart = None;
+                if let Err(e) = self.stop(true) {
+                    self.record("system", "Daily backup", "Failed");
+                    return Err(e);
+                }
+                self.backup_on_exit = true;
+            } else if self.child.is_none() && self.retry.is_none() && self.s.status == "Stopped" {
+                self.automatic().await;
+            } else {
+                self.record("system", "Daily backup", "Skipped");
+            }
+        } else if at - t <= 60 && self.s.status == "Running" && self.s.restart.is_none() {
+            self.write(&format!(
+                "say Server restarting for backup in {} seconds",
+                at - t
+            ))
+            .await?;
+            self.backup_countdown = true;
+            self.s.restart = Some(at);
+            self.record("system", "Backup countdown", "Started");
+        }
+        Ok(())
+    }
     async fn tick(&mut self) -> io::Result<()> {
         if self.retry.is_some_and(|at| Instant::now() >= at) {
             self.s.status = "Stopped";
             self.start()?
         }
         let t = now();
+        self.backup_tick(t).await?;
         if let Some(at) = self.s.next {
             if at <= t {
                 self.s.next = self
@@ -405,6 +487,13 @@ impl Manager {
         };
         if let Some(exit) = child.try_wait()? {
             self.exited(exit.success());
+            if std::mem::take(&mut self.backup_on_exit) {
+                if exit.success() {
+                    self.automatic().await
+                } else {
+                    self.record("system", "Daily backup: unclean exit", "Skipped")
+                }
+            }
             return Ok(());
         }
         if let Some(at) = self.stop_at {
@@ -426,7 +515,7 @@ impl Manager {
             self.failures = 0
         }
         if self.s.status == "Running" {
-            if self.s.restart.is_some_and(|at| at <= now()) {
+            if !self.backup_countdown && self.s.restart.is_some_and(|at| at <= now()) {
                 self.stop(true)?;
                 self.record("system", "Timed restart", "Started");
                 return Ok(());

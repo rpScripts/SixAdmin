@@ -63,13 +63,13 @@ fn directory(p: &Path) -> io::Result<()> {
     Ok(())
 }
 fn mkdir(p: &Path) -> io::Result<()> {
-    let mut b = fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        b.mode(0o700);
+        fs::DirBuilder::new().mode(0o700).create(p)
     }
-    b.create(p)
+    #[cfg(not(unix))]
+    fs::create_dir(p)
 }
 fn store(root: &Path) -> io::Result<std::path::PathBuf> {
     let path = root.join(STORE);

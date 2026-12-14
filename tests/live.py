@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import signal
+import sqlite3
 import subprocess as sp
 import sys
 import tempfile
@@ -88,6 +89,13 @@ def exercise():
     until(lambda s: s["next"] is None)
     action("start")
     until(lambda s: s["status"] == "Running" and len(s["resources"]) > 0)
+    snapshot = until(lambda s: s["resources"] and s["uptime"] >= 2)
+    if "--native" in sys.argv:
+        assert snapshot["native_players"] and snapshot["native_resources"]
+    if "--legacy" in sys.argv:
+        assert not snapshot["native_players"] and not snapshot["native_resources"]
+    print("PASS server adapter", "native" if snapshot["native_resources"] else "legacy")
+    action("backup", status=400)
     action("start", status=400)
     command("say hello\nwho everyone", status=400)
     command("db restore file", status=400)
@@ -116,6 +124,9 @@ def exercise():
         limited = until(lambda s: s["username"] == name)
         assert not limited["audit"] and not limited["history"] and not limited["address"]
         action("stop", status=403)
+        action("backup", status=403)
+        action("restore", "a" * 32, status=403)
+        assert not limited["backups"]
         action("schedule", "12:00", status=403)
         command("stop chat", status=403)
         if name == "watch":
@@ -172,6 +183,48 @@ def exercise():
     until(lambda s: s["status"] == "Running" and s["resources"])
     action("stop")
     until(lambda s: s["status"] == "Stopped")
+    # Round-trip files with the real process stopped, including a real SQLite database.
+    original = config.read_bytes()
+    database = root / "data" / "sample.sqlite"
+    database.parent.mkdir(exist_ok=True)
+    conn = sqlite3.connect(database)
+    conn.execute("create table values_test(v text)")
+    conn.execute("insert into values_test values ('before')")
+    conn.commit()
+    conn.close()
+    action("backup")
+    point = until(lambda s: s["backups"])["backups"][0]["id"]
+    saved = root / ".sixadmin-backups" / point / "files"
+    assert not (saved / "sixm-server.key").exists() and not (saved / "sixadmin.sqlite3").exists()
+    action("verify", point)
+    action("restore", "../outside", status=400)
+    config.write_bytes(original + b"\n# changed\n")
+    extra = root / "resources" / "local-note.txt"
+    extra.write_text("after")
+    conn = sqlite3.connect(database)
+    conn.execute("update values_test set v='after'")
+    conn.commit()
+    conn.close()
+    action("restore", point)
+    recovery = until(lambda s: len(s["backups"]) == 2)
+    safety = next(b["id"] for b in recovery["backups"] if b["safety"])
+    assert config.read_bytes() == original and not extra.exists()
+    conn = sqlite3.connect(database)
+    assert conn.execute("select v from values_test").fetchone()[0] == "before"
+    conn.close()
+    action("restore", safety)
+    assert extra.read_text() == "after" and b"# changed" in config.read_bytes()
+    (saved / "server.toml").write_text("corrupt")
+    action("verify", point, status=400)
+    action("restore", point, status=400)
+    assert extra.read_text() == "after" and b"# changed" in config.read_bytes()
+    action("start")
+    until(lambda s: s["status"] == "Running" and s["resources"])
+    bot()
+    until(lambda s: s["players"])
+    action("stop")
+    until(lambda s: s["status"] == "Stopped")
+    print("PASS snapshot, SQL round-trip, safety restore, tamper rejection and bot rejoin")
     request("/api/logout", {}).close()
     request("/api/events", status=401).close()
     events.close()

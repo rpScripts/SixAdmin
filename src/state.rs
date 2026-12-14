@@ -11,6 +11,9 @@ pub struct Action {
 }
 #[derive(Default, Serialize)]
 pub struct Snapshot {
+    pub backups: Vec<crate::backup::Backup>,
+    pub native_players: bool,
+    pub native_resources: bool,
     pub status: &'static str,
     pub name: String,
     pub slots: Option<i64>,
@@ -40,13 +43,13 @@ pub struct Profile {
     pub last: i64,
     pub note: String,
 }
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Player {
     pub id: u32,
     pub name: String,
     pub key: String,
 }
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Resource {
     pub name: String,
     pub version: String,
@@ -109,6 +112,41 @@ impl Snapshot {
                 self.status = "Running"
             }
         }
+        if body.starts_with('{')
+            && let Ok(json) = serde_json::from_str::<serde_json::Value>(&body)
+            && json.get("sixm_status").is_some()
+        {
+            if json["sixm_status"] != 1 {
+                self.log("Unknown status version");
+                return;
+            }
+            if let Some(rows) = json.get("players") {
+                if let Ok(players) = serde_json::from_value::<Vec<Player>>(rows.clone())
+                    && players
+                        .iter()
+                        .all(|p| p.key.len() == 8 && p.key.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    self.players = players;
+                    self.native_players = true;
+                } else {
+                    self.players.clear();
+                    self.native_players = false;
+                    self.log("Invalid player status");
+                }
+            }
+            if let Some(rows) = json.get("resources") {
+                if let Ok(resources) = serde_json::from_value::<Vec<Resource>>(rows.clone()) {
+                    self.resources = resources;
+                    self.pending = None;
+                    self.native_resources = true;
+                } else {
+                    self.resources.clear();
+                    self.native_resources = false;
+                    self.log("Invalid resource status");
+                }
+            }
+            return;
+        }
         // Invalidate a departed target before the next polling response arrives.
         if STAMP.is_match(line)
             && let Some((id, rest)) = body.strip_prefix('#').and_then(|v| v.split_once(' '))
@@ -118,6 +156,7 @@ impl Snapshot {
             self.players.retain(|p| p.id != id || p.name != name);
         }
         if ROSTER.is_match(&body) {
+            self.native_players = false;
             if let Some(players) = roster(&body) {
                 self.players = players;
             } else {
@@ -130,6 +169,7 @@ impl Snapshot {
             .split_once(" resources in ")
             .and_then(|(v, _)| v.parse::<usize>().ok())
         {
+            self.native_resources = false;
             self.pending = Some((n, vec![]));
             if n == 0 {
                 self.resources.clear();
@@ -194,6 +234,21 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_and_legacy_status() {
+        let mut s = Snapshot::default();
+        s.ingest(
+            r#"12:00:00 {"sixm_status":1,"players":[{"id":7,"key":"abcdef01","name":"a), #2 b"}]}"#,
+        );
+        assert!(s.native_players);
+        assert_eq!(s.players[0].name, "a), #2 b");
+        s.ingest(r#"12:00:00 {"sixm_status":1,"resources":[{"name":"chat","version":"","running":false,"kib":null}]}"#);
+        assert!(s.native_resources);
+        assert!(!s.resources[0].running);
+        s.ingest("12:00:01 0 players: ");
+        assert!(!s.native_players);
+        assert!(s.players.is_empty());
+    }
     #[test]
     fn disconnect_invalidates_target() {
         let mut s = Snapshot::default();

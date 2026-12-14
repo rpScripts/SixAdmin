@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import {
 	Layers,
 	CalendarClock,
+	DatabaseBackup,
 	House,
 	Terminal,
 	Users,
@@ -19,6 +20,7 @@ import {
 import { type Snapshot, type Send, post } from "./model";
 import { Console, Overview } from "./dashboard";
 import { Players, Moderation, Resources } from "./management";
+import { Backups } from "./backups";
 import { Operations } from "./operations";
 import "./style.css";
 const tabs = {
@@ -28,6 +30,7 @@ const tabs = {
 	Moderation: ShieldCheck,
 	Resources: Puzzle,
 	Operations: CalendarClock,
+	Backups: DatabaseBackup,
 };
 const brand = (
 	<div className="brand">
@@ -175,7 +178,19 @@ function App() {
 								<small className={running ? "good" : ""}>● {s.status}</small>
 							</div>
 							<small>
-								SixM{s.address && `　·　${s.address}`}
+								SixM
+								{running && (
+									<span
+										className={
+											s.native_players && s.native_resources ? "good" : ""
+										}
+									>
+										{s.native_players && s.native_resources
+											? " · Native JSON"
+											: " · Console"}
+									</span>
+								)}
+								{s.address && `　·　${s.address}`}
 								{s.slots && `　·　${s.slots} slots`}
 							</small>
 						</div>
@@ -260,6 +275,7 @@ function App() {
 				{tab === "Console" && <Console full {...panel} />}
 				{tab === "Players" && <Players {...panel} />}
 				{tab === "Moderation" && <Moderation {...panel} />}
+				{tab === "Backups" && operator && <Backups {...panel} />}
 				{tab === "Operations" && operator && <Operations {...panel} />}
 				{tab === "Resources" && <Resources {...panel} />}
 			</main>

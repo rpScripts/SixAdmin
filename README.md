@@ -15,6 +15,7 @@ Self-hosted local dashboard for [SixM](https://github.com/traidy2222/sixm). Star
 - **Moderation** — announcements, ban lists, unban by record number, whitelist controls, invitations and recent refusals. Enabling the whitelist invites everyone currently connected.
 - **Resources** — find, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
 - **Operations** — schedule a daily restart in UTC, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
+- **Backups** — create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
 - **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session.
 
 ## Screenshots
@@ -35,6 +36,20 @@ Captured on a local SixM server with disposable headless clients. Select a scree
 <img src="docs/mobile.png" alt="SixAdmin in a narrow browser window" width="320">
 
 </details>
+
+## Offline recovery
+
+![Verified restore and its automatic recovery point](docs/backups.png)
+
+1. Stop SixM in the panel. Ensure no other processes are writing to this instance. Sign in as an operator and open **Backups**.
+2. Choose **Create snapshot**, then **Verify**. Keep enough free space for a staged copy and a full safety snapshot during restore.
+3. Confirm **Restore** to replace the covered files and directories, including removing later additions inside them. SixAdmin verifies the staged data and saves the current state first. Check the configuration before starting. To undo, restore the **Pre-restore** entry.
+
+The default layout includes `server.toml`, `admins.txt`, `names.txt`, `bans.json`, `whitelist.json`, `whitelist-enabled.json`, `sixm-server.character-names.json`, `resources/` and `data/`. Linked files and custom resource or key paths are unsupported. Back up server identity keys, certificates, the executable, external databases and the panel database separately.
+
+Snapshots in `.sixadmin-backups/` can contain private data and executable resources. Protect them and keep a separate off-device copy. SHA-256 checks detect differences from the manifest. They cannot authenticate the manifest itself. Only restore trusted snapshots. Retention is manual.
+
+Replacement happens one path at a time. If interrupted, SixAdmin blocks startup when it sees `.sixadmin-backups/restore-in-progress`. Keep the server stopped, copy the entire directory including hidden files elsewhere, and use the marker to locate the safety snapshot and staged originals. Recover the covered paths from a verified consistent copy and check them against the manifest before clearing the marker.
 
 ## Build
 
@@ -108,7 +123,7 @@ The activity log records operator requests processed by the supervisor and lifec
 
 Use a trusted, single-user host and local browser. The HTTP listener binds to IPv4 loopback. Keep it private. Do not expose it through a public proxy, port forwarding or a shared hosting panel. Cookies are host-scoped across ports. Only run trusted local services, server binaries and resources. Use separate browser profiles and avoid sharing accounts.
 
-SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. Roster and resource reports are parsed from English text and may lag or break on other builds. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Server restarts relaunch the same executable without invoking the SixM updater. Scheduled messages use the chat resource. One-off timers live only in memory.
+SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Server restarts relaunch the same executable without invoking the SixM updater. Scheduled messages use the chat resource. One-off timers live only in memory.
 
 The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Database operations, granting admins, arbitrary shell commands and automatic updates are outside this panel.
 
@@ -128,14 +143,15 @@ cargo build --locked --release
 For the optional live test on macOS or Linux, install Python 3 and pgrep, stop any local SixAdmin instance and free TCP 34120 and UDP 39148. Build the [tested SixM revision](https://github.com/traidy2222/sixm/tree/28f5469c54c106a61714d628d678f08ec5fd928b) with `cargo build -p sixm-server` in the upstream checkout. Run this from SixAdmin:
 
 ```sh
-python3 tests/live.py /path/to/sixm/target/debug/sixm-server
+python3 tests/live.py /path/to/sixm/target/debug/sixm-server --legacy
+# Use --native instead when testing the status patch from SixM PR 240.
 ```
 
 The test copies the supplied executable into a disposable directory, creates a fresh configuration, connects SixM headless clients, exercises moderation and resource controls, and deliberately kills the test child to verify recovery. It never uses the original server directory for data.
 
 ## Roadmap
 
-The next milestones are typed upstream management events, backup and restore, and interactive Windows validation. See [verification notes](docs/verification.md) for tested scope.
+Interactive Windows validation and upstream review are pending. See [verification notes](docs/verification.md) for tested scope.
 
 ## Contributing
 

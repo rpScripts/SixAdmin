@@ -30,6 +30,15 @@ export type Snapshot = {
 	online?: number;
 	daily: string | null;
 	next: number | null;
+	native_players: boolean;
+	native_resources: boolean;
+	backups: {
+		id: string;
+		at: number;
+		bytes: number;
+		files: number;
+		safety: boolean;
+	}[];
 	audit: [number, number, string, string, string][];
 };
 export type Send = (

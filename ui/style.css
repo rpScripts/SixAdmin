@@ -652,3 +652,12 @@ dialog::backdrop {
 		min-width: 57px;
 	}
 }
+@media (max-width: 480px) {
+	nav {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+	}
+	nav button {
+		padding: 5px 0;
+	}
+}

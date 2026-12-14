@@ -18,6 +18,10 @@ pub fn next(time: &str, now: u64) -> Result<u64, String> {
 
 pub fn describe(a: &Action) -> String {
     match a.kind.as_str() {
+        "backup" => "Create snapshot".into(),
+        "verify" | "restore" => {
+            format!("{} {}", a.kind, a.value.chars().take(8).collect::<String>())
+        }
         "command" => {
             let mut parts = a.value.split_whitespace();
             let verb = parts.next().unwrap_or_default();

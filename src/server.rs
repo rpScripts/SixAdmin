@@ -45,7 +45,7 @@ fn pipe(stream: impl AsyncRead + Unpin + Send + 'static, tx: mpsc::Sender<String
     });
 }
 impl Manager {
-    pub fn new(exe: PathBuf) -> rusqlite::Result<Self> {
+    pub fn new(exe: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
         let db = Connection::open(exe.parent().unwrap().join("sixadmin.sqlite3"))?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS profiles (key TEXT PRIMARY KEY, name TEXT NOT NULL, seconds INTEGER NOT NULL, last INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')")?;
         let mut m = Self {
@@ -67,6 +67,7 @@ impl Manager {
         };
         operations::init(&m.db, &mut m.s, now())?;
         m.settings();
+        m.s.backups = crate::backup::list(m.exe.parent().unwrap())?;
         m.history()?;
         Ok(m)
     }
@@ -122,6 +123,7 @@ impl Manager {
         self.history()
     }
     fn start(&mut self) -> io::Result<()> {
+        crate::backup::ready(self.exe.parent().unwrap())?;
         self.settings();
         self.retry = None;
         let mut cmd = Command::new(&self.exe);
@@ -182,6 +184,28 @@ impl Manager {
     async fn action(&mut self, a: Action) -> Result<(), String> {
         let running = self.s.status == "Running";
         match a.kind.as_str() {
+            "backup" | "verify" | "restore" => {
+                if self.child.is_some() || self.retry.is_some() {
+                    return Err("Stop SixM before working with backups.".into());
+                }
+                let root = self.exe.parent().unwrap().to_owned();
+                let result = tokio::task::spawn_blocking(move || {
+                    crate::backup::run(&root, &a.kind, &a.value)
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+                self.s.backups = match result {
+                    Ok(items) => items,
+                    Err(e) => {
+                        if let Ok(items) = crate::backup::list(self.exe.parent().unwrap()) {
+                            self.s.backups = items
+                        }
+                        return Err(e.to_string());
+                    }
+                };
+                self.settings();
+            }
+
             "schedule" => {
                 let time = (!a.value.is_empty()).then_some(a.value);
                 let next = time
@@ -297,7 +321,9 @@ impl Manager {
                     line.split_whitespace().next(),
                     Some("stop" | "start" | "restart" | "ensure" | "refresh")
                 ) {
-                    self.write("resources").await.map_err(|e| e.to_string())?
+                    self.write("resources --json")
+                        .await
+                        .map_err(|e| e.to_string())?
                 }
             }
             _ => return Err("Action unavailable in current state".into()),
@@ -315,6 +341,8 @@ impl Manager {
         self.s.memory = 0;
         self.s.uptime = 0;
         self.s.activity.clear();
+        self.s.native_players = false;
+        self.s.native_resources = false;
         self.s.address.clear();
         self.s.players.clear();
         self.s.resources.clear();
@@ -404,10 +432,10 @@ impl Manager {
                 return Ok(());
             }
             if self.s.uptime.is_multiple_of(2) || self.s.players.is_empty() {
-                self.write("players").await?
+                self.write("players --json").await?
             }
             if self.s.uptime.is_multiple_of(10) || self.s.resources.is_empty() {
-                self.write("resources").await?
+                self.write("resources --json").await?
             }
             if now() >= self.last_sample + 2 {
                 self.sample(now()).map_err(io::Error::other)?

@@ -90,6 +90,7 @@ impl Session {
         s["username"] = self.name.clone().into();
         s["role"] = serde_json::json!(self.role);
         if self.role != Role::Operator {
+            s["backups"] = serde_json::json!([]);
             s["audit"] = serde_json::json!([]);
             s["history"] = serde_json::json!([]);
             s["address"] = "".into();

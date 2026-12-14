@@ -126,6 +126,7 @@ fn visit(root: &Path, rel: &Path, to: Option<&Path>, tree: &mut Tree) -> io::Res
             let mut file = File::create_new(&target)?;
             io::copy(&mut File::open(&path)?, &mut file)?;
             file.sync_all()?;
+            drop(file);
             fs::set_permissions(target, meta.permissions())?
         }
         tree.insert(key, Some((meta.len(), sum)));
@@ -228,6 +229,8 @@ fn create(root: &Path, safety: bool) -> io::Result<String> {
     let manifest = File::create_new(temp.join("manifest.json"))?;
     serde_json::to_writer(&manifest, &Manifest { summary, tree })?;
     manifest.sync_all()?;
+    // Windows can deny a directory rename while a child file is open.
+    drop(manifest);
     fs::rename(&temp, base.join(&id))?;
     Ok(id)
 }
@@ -323,8 +326,13 @@ mod tests {
         mkdir(&root)?;
         let config = root.join("server.toml");
         fs::write(&config, "# original")?;
-        let id = create(&root, false)?;
+        let id = create(&root, false).expect("create snapshot");
         fs::write(&config, "# live")?;
+        let snapshots = run(&root, "restore", &id).expect("restore original");
+        assert_eq!(fs::read_to_string(&config)?, "# original");
+        let safety = snapshots.iter().find(|item| item.safety).unwrap();
+        run(&root, "restore", &safety.id).expect("restore safety copy");
+        assert_eq!(fs::read_to_string(&config)?, "# live");
         let base = store(&root)?;
         fs::write(base.join(&id).join("files/server.toml"), "# changed")?;
         assert!(run(&root, "restore", &id).is_err());

@@ -22,18 +22,26 @@ Use the [latest preview](https://github.com/rpScripts/SixAdmin/releases) on an i
 
 Setup refuses to replace an existing binary. For updates stop SixM, exit SixAdmin, back up the directory and move the old panel executable aside before installing again. To uninstall, remove only the installed panel executable. The SQLite database, snapshots and server files stay in place.
 
+## New in 0.3 preview
+
+Start with [server recipes, live controls and recovery](docs/operations.md) or set up [Docker, community status, Discord and webhooks](docs/integrations.md). Choose **Deutsch** at sign-in for German navigation and common controls. Some guidance, errors and server output remain in English.
+
+Back up the complete directory while both processes are stopped before upgrading. The panel adds tables to the existing SQLite file and starts recording console output, player sessions and performance history. Public status, hang recovery, profile cleanup and external integrations are opt-in.
+
 ## What works
 
-- **Overview** — process CPU, resident memory, uptime, player count and selectable one- and five-minute charts for players, CPU and memory. CPU is per core and can exceed 100%.
+- **Overview** — process CPU, resident memory, uptime, player count and selectable one- and five-minute charts for players, CPU and memory. Operators also see host load, disk space and historical charts for 24 hours, 7 days and 30 days. CPU is per core and can exceed 100%.
+- **Server** — edit listing and startup settings offline with rollback, change live time, weather, traffic, pedestrians and reach, install the F3 companion and request a signed SixM update check.
 - **Server control** — start, stop, restart immediately or after a delay up to 24 hours, cancel a timer and retry unexpected nonzero exits up to three times. A minute of uptime resets the retry counter.
-- **Console** — live output, pause, resume, filter and clear the local view. The supervisor retains the latest 200 lines in memory, truncated to 640 characters each.
-- **Players** — inspect current players, kick, ban, invite, search the latest 200 profiles and add private notes. Playtime is sampled. Short keys may change or collide and are unsuitable for identity verification.
+- **Console** — live output, pause, resume, filter and clear the local view. Recall commands with Up and Down. Operators can search the persistent archive. The supervisor retains the latest 200 lines in memory, truncated to 640 characters each.
+- **Players** — inspect current players, kick, ban, invite, search saved profiles, review sessions, add private notes and change in-game admin rights. The companion adds private messages and recorded warnings. Playtime is sampled. Short keys may change or collide and are unsuitable for identity verification.
 - **Moderation** — announcements, ban lists, unban by record number, whitelist controls, invitations and recent refusals. Enabling the whitelist invites everyone currently connected.
 - **Resources** — find, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
-- **Operations** — schedule a daily restart in UTC, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
+- **Operations** — schedule up to 12 daily restarts in UTC, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
 - **Appearance** — preview custom accent colors, four typefaces and five text sizes for your team.
 - **Backups** — schedule daily snapshots with optional rotation, create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
-- **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session.
+- **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session. Operators can add temporary accounts and grant individual permissions.
+- **Community** — optional, read-only page with community links, logo URL, join information and an independent switch for publishing player names.
 
 ## Screenshots
 
@@ -126,7 +134,8 @@ By default, sign in as `operator` with `SIXADMIN_PASSWORD`. To add named account
 | Role | Server data and actions |
 | --- | --- |
 | `operator` | All panel functions including process control, resource actions, whitelist, player notes, console and operations. Treat this as privileged server access. |
-| `moderator` | Online roster, moderation feed, announcements, kick, ban, ban list and unban. No raw console, player notes, whitelist edits or server controls. |
+| `moderator` | Online roster, moderation feed, announcements, kick, ban, ban list and unban. Private notices and warnings with the companion. Operators can separately grant restart, resource, world and online invitation access. |
+| `bridge` | Service account for the optional integration worker. Online roster, status and invitation requests only. |
 | `viewer` | Metrics, player count and resource status. No player identities, notes, activity log, console or actions. |
 
 For a temporary local test with one moderator, start from the repository root with Python 3 installed. The launcher prompts for both passwords without echoing them.
@@ -142,23 +151,23 @@ os.execl("./target/release/sixadmin", "sixadmin", "/path/to/sixm-server")
 PYTHON
 ```
 
-Sign in with separate browser profiles for simultaneous accounts. Tabs sharing a cookie use the same session. Sessions expire after eight hours. The supervisor keeps up to 64 sessions and retires the oldest when full. Signing out revokes the current session. Restart SixAdmin to change account configuration. Both environment variables are removed before launching SixM.
+Sign in with separate browser profiles for simultaneous accounts. Tabs sharing a cookie use the same session. Sessions expire after eight hours. The supervisor keeps up to 64 sessions and retires the oldest when full. Signing out revokes the current session. Restart SixAdmin to change permanent accounts. Additional permissions persist by username for configured moderators. Review them before reusing a name. Temporary accounts and their permissions are kept in memory. Both environment variables are removed before launching SixM.
 
 ## Operations
 
-Set a daily UTC time in **Operations**. The next occurrence is shown in browser-local time. When running, SixAdmin starts a countdown up to one minute before that time and sends a warning through the stock chat resource. Cancelling an active daily countdown skips that occurrence. Disable the schedule to stop future runs. Offline occurrences are skipped. A manual countdown takes precedence if already active. The daily setting persists across supervisor restarts.
+Enter comma-separated UTC times in **Operations**, for example `04:00,16:00`. The next occurrence is shown in browser-local time. A running server gets staged warnings through stock chat starting up to 30 minutes ahead. The cancellable daily countdown starts in the final minute. Cancelling an active daily countdown skips that occurrence. Disable the schedule to stop future runs. Offline occurrences are skipped. A manual countdown takes precedence if already active. The daily setting persists across supervisor restarts.
 
 The activity log records operator requests processed by the supervisor and lifecycle events. It excludes passwords, note contents, announcement text and moderation reasons. An accepted command can still be refused by SixM. The log does not cover every server event or denied HTTP request. Anyone with database access can change it.
 
 ## Operating boundaries
 
-Use a trusted, single-user host and local browser. The HTTP listener binds to IPv4 loopback. Keep it private. Do not expose it through a public proxy, port forwarding or a shared hosting panel. Cookies are host-scoped across ports. Only run trusted local services, server binaries and resources. Use separate browser profiles and avoid sharing accounts.
+Use a trusted, single-user host and local browser. The native HTTP listener binds to IPv4 loopback. The Compose example publishes the panel to host loopback. Keep all administration routes private. See the [public route allowlist](docs/integrations.md#public-status) before configuring a proxy. Cookies are host-scoped across ports. Only run trusted local services, server binaries and resources. Use separate browser profiles and avoid sharing accounts.
 
-SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Server restarts relaunch the same executable without invoking the SixM updater. Scheduled messages use the chat resource. One-off timers live only in memory.
+SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. Only **Check and restart** invokes the SixM updater. Scheduled messages use the chat resource. One-off timers live only in memory.
 
-The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Database operations, granting admins, arbitrary shell commands and automatic updates are outside this panel.
+The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Use the dedicated Players and Server controls for admin grants and updates. Shell commands and direct database operations are unavailable.
 
-Profiles, notes, schedules, appearance and activity records persist in `sixadmin.sqlite3` next to the server. Protect that directory, back it up while stopped and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.
+Profiles, notes, warnings, sessions, console archives, schedules, appearance and activity records persist in `sixadmin.sqlite3` next to the server. Protect that directory, back it up while stopped and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.
 
 ## Verify
 

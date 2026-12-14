@@ -2,6 +2,21 @@ use crate::state::{Action, Snapshot};
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub fn next(time: &str, now: u64) -> Result<u64, String> {
+    let times: Vec<_> = time.split(',').collect();
+    if times.len() > 12
+        || times.iter().collect::<std::collections::HashSet<_>>().len() != times.len()
+    {
+        return Err("Use up to twelve distinct daily times.".into());
+    }
+    times
+        .into_iter()
+        .map(|t| single(t, now))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .min()
+        .ok_or("Missing time".into())
+}
+pub fn single(time: &str, now: u64) -> Result<u64, String> {
     let invalid = "Enter a daily time as HH:MM UTC.";
     let (h, m) = time.split_once(':').ok_or(invalid)?;
     if h.len() != 2 || m.len() != 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
@@ -18,6 +33,16 @@ pub fn next(time: &str, now: u64) -> Result<u64, String> {
 
 pub fn describe(a: &Action) -> String {
     match a.kind.as_str() {
+        "cleanup" => format!("Inactive profile cleanup {}", a.value),
+        "account_add" | "account_revoke" => format!("{} {}", a.kind, a.key),
+        "discord_invite" => "Discord role invitation".into(),
+        "permissions" => format!("Permissions for {}", a.key),
+        "reach" => format!("Visibility {}", a.value),
+        "world" | "settings" | "rollback" | "community" | "companion" | "update"
+        | "cancel_update" | "watchdog" => a.kind.clone(),
+        "admin_add" | "admin_remove" | "warn" | "message" => {
+            format!("{} {}", a.kind, a.key.split(':').next().unwrap_or(""))
+        }
         "appearance" => "Dashboard appearance".into(),
         "backup_schedule" if a.value.is_empty() => "Disable daily backup".into(),
         "backup_schedule" => "Configure daily backup".into(),
@@ -91,6 +116,8 @@ mod tests {
     use super::*;
     #[test]
     fn rollover() {
+        assert_eq!(next("00:00,01:00", 0).unwrap(), 3600);
+        assert!(next("01:00,01:00", 0).is_err());
         assert_eq!(next("00:00", 86399).unwrap(), 86400);
         assert_eq!(next("08:00", 28800).unwrap(), 115200);
         assert_eq!(next("08:00", 28799).unwrap(), 28800);

@@ -1,4 +1,4 @@
-use crate::{operations::next, state::Snapshot};
+use crate::{operations::single as next, state::Snapshot};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -105,7 +105,10 @@ pub fn save(
                 (None, 0, None)
             } else {
                 let (time, keep) = parse_schedule(raw)?;
-                if s.daily.as_deref() == Some(time) {
+                if s.daily
+                    .as_deref()
+                    .is_some_and(|d| d.split(',').any(|v| v == time))
+                {
                     return Err("Use a different time from the daily restart.".into());
                 }
                 (Some(time.into()), keep, Some(next(time, now)?))

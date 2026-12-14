@@ -59,6 +59,52 @@ fn install(dir: &Path) -> io::Result<PathBuf> {
 pub fn launch() -> io::Result<Option<(PathBuf, bool)>> {
     let mut args = env::args_os().skip(1);
     if let Some(arg) = args.next() {
+        if arg == "--recipe" {
+            let usage = || {
+                io::Error::other(
+                    "Usage: --recipe home|friends|everyone <trusted SixM executable> <new directory>",
+                )
+            };
+            let mode = args
+                .next()
+                .and_then(|v| v.into_string().ok())
+                .filter(|v| crate::settings::reach(v))
+                .ok_or_else(usage)?;
+            let source = PathBuf::from(args.next().ok_or_else(usage)?).canonicalize()?;
+            let dir = PathBuf::from(args.next().ok_or_else(usage)?);
+            if args.next().is_some() || !source.is_file() {
+                return Err(usage());
+            }
+            fs::create_dir(&dir)?;
+            let dir = dir.canonicalize()?;
+            let exe = dir.join(format!("sixm-server{}", env::consts::EXE_SUFFIX));
+            fs::copy(source, &exe)?;
+            if !std::process::Command::new(&exe)
+                .arg("init")
+                .current_dir(&dir)
+                .env_remove("SIXADMIN_PASSWORD")
+                .env_remove("SIXADMIN_TEAM")
+                .env_remove("SIXADMIN_BRIDGE_PASSWORD")
+                .env_remove("SIXADMIN_DISCORD_TOKEN")
+                .env_remove("SIXADMIN_WEBHOOK")
+                .status()?
+                .success()
+            {
+                return Err(io::Error::other("SixM initialization failed"));
+            }
+            let mut cfg =
+                crate::settings::read(&dir).ok_or_else(|| io::Error::other("Missing settings"))?;
+            (cfg.slots, cfg.world.traffic) = match mode.as_str() {
+                "home" => (8, 0.3),
+                "friends" => (16, 0.5),
+                _ => (64, 0.6),
+            };
+            cfg.who = mode;
+            crate::settings::save(&dir, cfg).map_err(io::Error::other)?;
+            crate::companion::install(&dir)?;
+            install(&dir)?;
+            return Ok(None);
+        }
         if arg == "--install" {
             let path = args
                 .next()
@@ -152,6 +198,9 @@ pub fn browser() {
         let _ = cmd
             .env_remove("SIXADMIN_PASSWORD")
             .env_remove("SIXADMIN_TEAM")
+            .env_remove("SIXADMIN_BRIDGE_PASSWORD")
+            .env_remove("SIXADMIN_DISCORD_TOKEN")
+            .env_remove("SIXADMIN_WEBHOOK")
             .arg("http://127.0.0.1:34120")
             .status();
     });

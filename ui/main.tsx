@@ -1,3 +1,7 @@
+import { t, german } from "./language";
+import { Server, Publication, Status, Team } from "./server";
+import { Archive } from "./archive";
+import { Settings, Radio, UserCog } from "lucide-react";
 import { useQuestion } from "./dialog";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -31,7 +35,10 @@ const tabs = {
 	Players: Users,
 	Moderation: ShieldCheck,
 	Resources: Puzzle,
+	Server: Settings,
 	Operations: CalendarClock,
+	Team: UserCog,
+	Community: Radio,
 	Backups: DatabaseBackup,
 	Appearance: Palette,
 };
@@ -51,7 +58,15 @@ function App() {
 		if (!connected) return;
 		const events = new EventSource("/api/events");
 		events.onmessage = (e) => {
-			if (e.data) update(JSON.parse(e.data));
+			if (e.data) {
+				const next = JSON.parse(e.data);
+				if (next.role === "bridge") {
+					warn("Service account. Use a dashboard account.");
+					online(false);
+					return;
+				}
+				update(next);
+			}
 		};
 		events.onerror = () => {
 			events.close();
@@ -76,6 +91,9 @@ function App() {
 		return (
 			<main className="login">
 				{brand}
+				<a className="lang" href={german ? "?lang=en" : "?lang=de"}>
+					{german ? "English" : "Deutsch"}
+				</a>
 				<form
 					className="card"
 					onSubmit={async (e) => {
@@ -95,9 +113,9 @@ function App() {
 						}
 					}}
 				>
-					<h1>Local sign in</h1>
+					<h1>{t("Local sign in")}</h1>
 					<label>
-						Username
+						{t("Username")}
 						<input
 							name="username"
 							autoComplete="username"
@@ -106,7 +124,7 @@ function App() {
 						/>
 					</label>
 					<label>
-						Password
+						{t("Password")}
 						<input
 							name="password"
 							type="password"
@@ -116,7 +134,7 @@ function App() {
 					</label>
 					{error && <p role="alert">{error}</p>}
 					<button type="submit" className="primary">
-						Sign in
+						{t("Sign in")}
 					</button>
 				</form>
 			</main>
@@ -135,6 +153,7 @@ function App() {
 						.filter(
 							([name]) =>
 								operator ||
+								(name === "Server" && s.scopes?.includes("world") && running) ||
 								name === "Overview" ||
 								name === "Resources" ||
 								(!viewer && ["Players", "Moderation"].includes(name)),
@@ -142,7 +161,7 @@ function App() {
 						.map(([name, Icon]) => (
 							<button
 								type="button"
-								key={name}
+								key={t(name)}
 								aria-current={tab === name ? "page" : undefined}
 								onClick={() => {
 									go(name);
@@ -150,14 +169,14 @@ function App() {
 								}}
 							>
 								<Icon />
-								{name}
+								{t(name)}
 							</button>
 						))}
 				</nav>
 				<button
 					type="button"
 					className="logout"
-					aria-label="Sign out"
+					aria-label={t("Sign out")}
 					onClick={async () => {
 						await post("/api/logout", {});
 						location.reload();
@@ -166,7 +185,7 @@ function App() {
 					<Laptop />
 					<span className="account">
 						{s.username}
-						<small>{operator ? "Full access" : s.role}</small>
+						<small>{operator ? t("Full access") : s.role}</small>
 					</span>
 					<LogOut />
 				</button>
@@ -178,7 +197,7 @@ function App() {
 						<div>
 							<div className="title">
 								{s.name}
-								<small className={running ? "good" : ""}>● {s.status}</small>
+								<small className={running ? "good" : ""}>● {t(s.status)}</small>
 							</div>
 							<small>
 								SixM
@@ -194,13 +213,34 @@ function App() {
 									</span>
 								)}
 								{s.address && `　·　${s.address}`}
-								{s.slots && `　·　${s.slots} slots`}
+								{s.slots !== null && `　·　${s.slots} slots`}
 							</small>
 						</div>
 					</div>
+					{!operator &&
+						s.scopes?.includes("restart") &&
+						running &&
+						!s.restart && (
+							<button
+								type="button"
+								onClick={async () => {
+									if (
+										(await ask({
+											title: "Restart?",
+											description: "Disconnect all players in 30 seconds.",
+											action: t("Restart"),
+										})) !== null
+									)
+										await send("restart", "30");
+								}}
+							>
+								{t("Restart")}
+							</button>
+						)}
 					{operator && (
 						<div className="actions">
 							{running &&
+								!s.updating &&
 								(s.restart ? (
 									<button type="button" onClick={() => send("cancel")}>
 										{"Cancel " +
@@ -212,11 +252,12 @@ function App() {
 										type="button"
 										onClick={async () => {
 											const delay = await ask({
-												title: "Restart SixM",
-												description:
+												title: t("Restart SixM"),
+												description: t(
 													"Players will disconnect. Use 0 for an immediate restart or set a delay of up to 24 hours.",
-												action: "Restart",
-												field: "Delay in seconds",
+												),
+												action: t("Restart"),
+												field: t("Delay in seconds"),
 												initial: "30",
 												number: true,
 												delay: true,
@@ -225,7 +266,7 @@ function App() {
 										}}
 									>
 										<RotateCw />
-										Restart
+										{t("Restart")}
 									</button>
 								))}
 							{["Stopped", "Failed"].includes(s.status) ? (
@@ -235,7 +276,7 @@ function App() {
 									onClick={() => send("start")}
 								>
 									<Play />
-									Start server
+									{t("Start server")}
 								</button>
 							) : (
 								<button
@@ -244,10 +285,11 @@ function App() {
 									onClick={async () => {
 										if (
 											(await ask({
-												title: "Stop server?",
-												description:
+												title: t("Stop server?"),
+												description: t(
 													"All players will disconnect. The server will stay offline until you start it again.",
-												action: "Stop server",
+												),
+												action: t("Stop server"),
 												danger: true,
 											})) !== null
 										)
@@ -255,7 +297,7 @@ function App() {
 									}}
 								>
 									<Square />
-									Stop
+									{t("Stop")}
 								</button>
 							)}
 						</div>
@@ -265,18 +307,28 @@ function App() {
 					<div role="alert">
 						{error}{" "}
 						<button type="button" onClick={() => warn("")}>
-							Dismiss
+							{t("Dismiss")}
 						</button>
 					</div>
 				)}
-				<h1>{tab}</h1>
+				<h1>{t(tab)}</h1>
 				{tab === "Overview" && (
 					<>
 						<Overview s={s} />
 						{!viewer && <Console {...panel} />}
 					</>
 				)}
-				{tab === "Console" && <Console full {...panel} />}
+				{tab === "Console" && operator && (
+					<>
+						<Console full {...panel} />
+						<Archive />
+					</>
+				)}
+				{tab === "Server" && (operator || s.scopes?.includes("world")) && (
+					<Server {...panel} />
+				)}
+				{tab === "Team" && operator && <Team {...panel} />}
+				{tab === "Community" && operator && <Publication {...panel} />}
 				{tab === "Players" && <Players {...panel} />}
 				{tab === "Moderation" && <Moderation {...panel} />}
 				{tab === "Appearance" && operator && <Appearance {...panel} />}
@@ -287,4 +339,6 @@ function App() {
 		</div>
 	);
 }
-createRoot(document.getElementById("root") as HTMLElement).render(<App />);
+createRoot(document.getElementById("root") as HTMLElement).render(
+	location.pathname === "/status" ? <Status /> : <App />,
+);

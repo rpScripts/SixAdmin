@@ -1,5 +1,6 @@
-use crate::operations;
 use crate::{Job, state::*};
+use crate::{access, archive, operations, settings};
+use rusqlite::OptionalExtension;
 use rusqlite::{Connection, params};
 use std::{
     io,
@@ -15,6 +16,8 @@ use tokio::{
 };
 
 pub struct Manager {
+    users: std::sync::Arc<std::sync::Mutex<access::Team>>,
+    sessions: std::sync::Arc<std::sync::Mutex<Vec<access::Session>>>,
     exe: PathBuf,
     db: Connection,
     s: Snapshot,
@@ -29,6 +32,11 @@ pub struct Manager {
     failures: u8,
     retry: Option<Instant>,
     last_sample: u64,
+    recorder: archive::Recorder,
+    cleanup_day: Option<u64>,
+    warning: Option<(u64, u64)>,
+    reload: Option<Instant>,
+    update_at: Option<Instant>,
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -47,10 +55,12 @@ fn pipe(stream: impl AsyncRead + Unpin + Send + 'static, tx: mpsc::Sender<String
     });
 }
 impl Manager {
-    pub fn new(exe: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(exe: PathBuf, app: &crate::App) -> Result<Self, Box<dyn std::error::Error>> {
         let db = Connection::open(exe.parent().unwrap().join("sixadmin.sqlite3"))?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS profiles (key TEXT PRIMARY KEY, name TEXT NOT NULL, seconds INTEGER NOT NULL, last INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')")?;
         let mut m = Self {
+            users: app.users.clone(),
+            sessions: app.sessions.clone(),
             exe,
             db,
             s: Snapshot {
@@ -68,27 +78,49 @@ impl Manager {
             failures: 0,
             retry: None,
             last_sample: 0,
+            recorder: Default::default(),
+            cleanup_day: None,
+            warning: None,
+            reload: None,
+            update_at: None,
         };
         operations::init(&m.db, &mut m.s, now())?;
         crate::preferences::init(&m.db, &mut m.s, now())?;
+        archive::init(&m.db)?;
+        let pref = |name: &str| {
+            m.db.query_row("SELECT value FROM preferences WHERE name=?", [name], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()
+        };
+        m.s.community = pref("community")?
+            .and_then(|v| crate::community::Community::parse(&v).ok())
+            .unwrap_or_default();
+        m.s.cleanup = pref("cleanup")?.as_deref() == Some("on");
+        m.s.watchdog = pref("watchdog")?.as_deref() == Some("on");
+        for (name, account) in app.users.lock().unwrap().iter() {
+            m.s.team.insert(name.clone(), account.role);
+            if let Some(raw) = pref(&format!("grants:{name}"))? {
+                m.s.grants.insert(name.clone(), serde_json::from_str(&raw)?);
+            }
+        }
         m.settings();
         m.s.backups = crate::backup::list(m.exe.parent().unwrap())?;
         m.history()?;
         Ok(m)
     }
     fn settings(&mut self) {
-        let file = self.exe.parent().unwrap().join("server.toml");
-        let cfg = std::fs::read_to_string(file)
-            .unwrap_or_default()
-            .parse::<toml::Table>()
-            .unwrap_or_default();
-        self.s.name = cfg
-            .get("list")
-            .and_then(|v| v.get("name"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("SixM Server")
-            .into();
-        self.s.slots = cfg.get("max_players").and_then(|v| v.as_integer());
+        let root = self.exe.parent().unwrap();
+        self.s.settings = settings::read(root);
+        self.s.name = self
+            .s
+            .settings
+            .as_ref()
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "SixM Server".into());
+        self.s.slots = self.s.settings.as_ref().map(|c| c.slots);
+        self.s.unconfirmed = settings::pending(root);
+        self.s.companion = root.join("resources/sixadmin/resource.toml").is_file();
     }
     fn history(&mut self) -> rusqlite::Result<()> {
         self.s.history = self
@@ -109,6 +141,7 @@ impl Manager {
         Ok(())
     }
     fn sample(&mut self, t: u64) -> rusqlite::Result<()> {
+        self.recorder.sample(&self.db, &self.s, t)?;
         let elapsed = t.saturating_sub(self.last_sample).min(2);
         self.last_sample = t;
         self.s
@@ -135,6 +168,11 @@ impl Manager {
         cmd.current_dir(self.exe.parent().unwrap())
             .env_remove("SIXADMIN_PASSWORD")
             .env_remove("SIXADMIN_TEAM")
+            .env("SIXM_RESTART", "exit")
+            .env_remove("SIXM_UPDATE_DIR")
+            .env_remove("SIXADMIN_DISCORD_TOKEN")
+            .env_remove("SIXADMIN_WEBHOOK")
+            .env_remove("SIXADMIN_BRIDGE_PASSWORD")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -159,6 +197,7 @@ impl Manager {
         pipe(child.stderr.take().unwrap(), tx);
         self.lines = rx;
         self.started = Instant::now();
+        self.s.heartbeat = Some(self.started);
         self.child = Some(child);
         self.s.status = "Starting";
         self.s.log("Starting SixM…");
@@ -201,9 +240,216 @@ impl Manager {
             self.s.log(&format!("Audit write failed: {e}"))
         }
     }
-    async fn action(&mut self, a: Action) -> Result<(), String> {
+    fn pref(&self, key: &str, value: &str) -> Result<(), String> {
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO preferences VALUES(?,?)",
+                [key, value],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    fn allowed(&self, user: &access::Session, a: &Action) -> bool {
+        user.valid()
+            && self
+                .sessions
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|session| session.cookie == user.cookie)
+            && (user.role.permits(a)
+                || (user.role == access::Role::Moderator
+                    && access::scope(a).is_some_and(|scope| {
+                        self.s
+                            .grants
+                            .get(&user.name)
+                            .is_some_and(|list| list.iter().any(|v| v == scope))
+                    })))
+    }
+    fn companion(&self) -> bool {
+        self.s
+            .resources
+            .iter()
+            .any(|r| r.name == "sixadmin" && r.running)
+    }
+    async fn action(&mut self, a: Action, actor: &str) -> Result<(), String> {
         let running = self.s.status == "Running";
+        let root = self.exe.parent().unwrap().to_owned();
+        let offline = self.child.is_none() && self.retry.is_none();
+        if running
+            && self.s.unconfirmed
+            && !matches!(
+                a.kind.as_str(),
+                "stop" | "note" | "appearance" | "permissions" | "community"
+            )
+        {
+            return Err("Waiting for the first valid player list.".into());
+        }
+        if self.s.updating && !matches!(a.kind.as_str(), "stop" | "cancel_update") {
+            return Err("An update is in progress.".into());
+        }
         match a.kind.as_str() {
+            "settings" if offline => {
+                let c = serde_json::from_str(&a.value).map_err(|_| "Invalid settings")?;
+                let result = settings::save(&root, c);
+                self.settings();
+                result?;
+            }
+            "rollback" if offline && self.s.unconfirmed => {
+                settings::finish(&root, true).map_err(|e| e.to_string())?;
+                self.settings();
+            }
+            "restore" if self.s.unconfirmed => return Err("Resolve pending settings first.".into()),
+            "companion" if offline => {
+                crate::companion::install(&root).map_err(|e| e.to_string())?;
+                self.settings();
+            }
+            "world" if running => {
+                let world: settings::World =
+                    serde_json::from_str(&a.value).map_err(|_| "Invalid world settings")?;
+                for line in world.commands()? {
+                    self.write(&line).await.map_err(|e| e.to_string())?
+                }
+                self.write("world").await.map_err(|e| e.to_string())?;
+            }
+            "reach" if running && settings::reach(&a.value) => {
+                self.write(&format!("who {}", a.value))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                self.s.invite = None;
+                self.reload = Some(Instant::now());
+            }
+            "account_add" => {
+                let account = access::temporary(&a.key, &a.value)?;
+                let mut users = self.users.lock().unwrap();
+                if users.contains_key(&a.key) || self.s.temporary.len() >= 32 {
+                    return Err("Name in use or temporary account limit reached.".into());
+                }
+                self.s.team.insert(a.key.clone(), account.role);
+                self.s.temporary.insert(a.key.clone());
+                users.insert(a.key, account);
+            }
+            "account_revoke" if self.s.temporary.remove(&a.key) => {
+                let mut users = self.users.lock().unwrap();
+                users.remove(&a.key);
+                self.sessions.lock().unwrap().retain(|s| s.name != a.key);
+                self.s.team.remove(&a.key);
+                self.s.grants.remove(&a.key);
+            }
+            "discord_invite" if running => {
+                let path = root.join("sixadmin-members.json");
+                if path.is_symlink()
+                    || a.value.is_empty()
+                    || !a.value.bytes().all(|ch| ch.is_ascii_digit())
+                {
+                    return Err("Invalid member".into());
+                }
+                let bindings: std::collections::HashMap<String, String> =
+                    std::fs::read_to_string(path)
+                        .ok()
+                        .and_then(|raw| serde_json::from_str(&raw).ok())
+                        .ok_or("Member mapping unavailable")?;
+                let key = bindings
+                    .get(&a.value)
+                    .filter(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or("Member not linked")?;
+                self.write(&format!("whitelist add {key} Discord"))
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            "permissions" if self.s.team.get(&a.key) == Some(&access::Role::Moderator) => {
+                let list: Vec<String> =
+                    serde_json::from_str(&a.value).map_err(|_| "Invalid permissions")?;
+                if list.len() > access::SCOPES.len()
+                    || !list.iter().all(|v| access::SCOPES.contains(&v.as_str()))
+                {
+                    return Err("Unknown permission".into());
+                }
+                if !self.s.temporary.contains(&a.key) {
+                    self.pref(&format!("grants:{}", a.key), &a.value)?;
+                }
+                self.s.grants.insert(a.key, list);
+            }
+            "community" => {
+                let c = crate::community::Community::parse(&a.value)?;
+                self.pref("community", &a.value)?;
+                self.s.community = c;
+            }
+            "cleanup" if matches!(a.value.as_str(), "on" | "off") => {
+                self.pref("cleanup", &a.value)?;
+                self.s.cleanup = a.value == "on";
+            }
+            "watchdog" if matches!(a.value.as_str(), "on" | "off") => {
+                self.pref("watchdog", &a.value)?;
+                self.s.watchdog = a.value == "on";
+            }
+            "update"
+                if running
+                    && self.s.restart.is_none()
+                    && [self.s.next, self.s.backup_next]
+                        .into_iter()
+                        .flatten()
+                        .all(|t| t > now() + 120) =>
+            {
+                self.write("restart").await.map_err(|e| e.to_string())?;
+                self.s.updating = true;
+                self.update_at = Some(Instant::now());
+            }
+            "cancel_update"
+                if self.s.updating && !self.s.resources.iter().any(|r| r.name == "cancel") =>
+            {
+                self.write("restart cancel")
+                    .await
+                    .map_err(|e| e.to_string())?;
+                self.s.updating = false;
+                self.update_at = None;
+            }
+            "admin_add" | "admin_remove" | "warn" | "message" if running => {
+                let (id, key) = a.key.split_once(':').ok_or("Select a player")?;
+                let p = self
+                    .s
+                    .players
+                    .iter()
+                    .find(|p| p.id.to_string() == id && p.key == key)
+                    .ok_or("Stale target")?;
+                if a.kind.starts_with("admin_") {
+                    let cmd = if a.kind == "admin_add" {
+                        "add"
+                    } else {
+                        "remove"
+                    };
+                    self.write(&format!("admin {cmd} #{id}"))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    self.write("admin").await.map_err(|e| e.to_string())?;
+                } else {
+                    let message = a.value.trim();
+                    if !self.companion() {
+                        return Err("Start the SixAdmin companion first.".into());
+                    }
+                    if message.is_empty()
+                        || message.chars().count() > 140
+                        || message.chars().any(char::is_control)
+                    {
+                        return Err("Use a single line of up to 140 characters.".into());
+                    }
+                    let name = p.name.clone();
+                    self.write(&format!("sa_notice {id} {key} {} {message}", a.kind))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if a.kind == "warn" {
+                        archive::log(
+                            &self.db,
+                            now(),
+                            "warn",
+                            key,
+                            &format!("{name} · {actor} · {message}"),
+                        )
+                        .map_err(|e| e.to_string())?
+                    }
+                }
+            }
+
             "backup" | "verify" | "restore" => {
                 if self.child.is_some() || self.retry.is_some() {
                     return Err("Stop SixM before working with backups.".into());
@@ -236,7 +482,10 @@ impl Manager {
                 }
             }
             "schedule" => {
-                if self.s.backup_time.as_deref() == Some(&a.value) {
+                if a.value
+                    .split(',')
+                    .any(|v| self.s.backup_time.as_deref() == Some(v))
+                {
                     return Err("Use a different time from the daily backup.".into());
                 }
                 let time = (!a.value.is_empty()).then_some(a.value);
@@ -291,7 +540,11 @@ impl Manager {
                     self.record("system", "Daily backup", "Cancelled");
                 }
                 if self.s.restart == self.s.next {
-                    self.s.next = self.s.next.map(|at| at + 86400)
+                    self.s.next = self
+                        .s
+                        .daily
+                        .as_deref()
+                        .and_then(|d| operations::next(d, self.s.next.unwrap()).ok())
                 }
                 self.s.restart = None;
                 self.write("say Server restart cancelled")
@@ -367,12 +620,35 @@ impl Manager {
         }
         Ok(())
     }
-    fn exited(&mut self, success: bool) {
+    fn exited(&mut self, success: bool, upgrade: bool) {
+        self.s.updating = false;
+        self.update_at = None;
+        let early = self.s.unconfirmed;
         while let Ok(line) = self.lines.try_recv() {
             self.s.ingest(&line)
         }
+        self.s.fingerprint = None;
+        self.s.invite = None;
+        self.s.polled = false;
         self.child = None;
         let expected = self.stop_at.take().is_some();
+        if early && !expected && !upgrade {
+            match settings::finish(self.exe.parent().unwrap(), true) {
+                Ok(()) => {
+                    self.settings();
+                    self.record("system", "Rollback settings", "Restored");
+                    self.relaunch = true;
+                }
+                Err(e) => {
+                    self.s.log(&e.to_string());
+                    self.failures = 3;
+                }
+            }
+        }
+        if upgrade && !expected && self.failures < 3 {
+            self.relaunch = true;
+            self.failures = self.failures.saturating_add(1);
+        }
         self.s.status = "Stopped";
         self.s.cpu = 0.;
         self.s.memory = 0;
@@ -382,6 +658,7 @@ impl Manager {
         self.s.native_resources = false;
         self.s.address.clear();
         self.s.players.clear();
+        let _ = self.recorder.sample(&self.db, &self.s, now());
         self.s.resources.clear();
         self.s.pending = None;
         self.s.restart = None;
@@ -390,7 +667,9 @@ impl Manager {
         self.record(
             "system",
             "Server exit",
-            if expected {
+            if upgrade {
+                "Update restart"
+            } else if expected {
                 "Requested"
             } else if success {
                 "Exited"
@@ -402,7 +681,7 @@ impl Manager {
             self.relaunch = false;
             self.retry = Some(Instant::now())
         } else if !expected && !success {
-            self.failures += 1;
+            self.failures = self.failures.saturating_add(1);
             if self.failures <= 3 {
                 self.retry = Some(Instant::now() + Duration::from_secs(5));
                 self.s.log("Unexpected exit. Retrying in 5s.")
@@ -478,29 +757,107 @@ impl Manager {
             self.start()?
         }
         let t = now();
-        self.backup_tick(t).await?;
-        if let Some(at) = self.s.next {
-            if at <= t {
-                self.s.next = self
-                    .s
-                    .daily
-                    .as_ref()
-                    .and_then(|time| operations::next(time, t).ok());
-                if self.s.restart != Some(at) {
-                    self.record("system", "Daily restart", "Skipped")
+        if self.s.cleanup
+            && self.s.status == "Stopped"
+            && self.child.is_none()
+            && self.retry.is_none()
+            && self.cleanup_day != Some(t / 86400)
+        {
+            self.cleanup_day = Some(t / 86400);
+            match archive::prune(&self.db, self.exe.parent().unwrap(), t) {
+                Ok(n) => {
+                    self.history().map_err(io::Error::other)?;
+                    self.record("system", "Inactive profiles", &format!("{n} removed"));
                 }
-            } else if at - t <= 60 && self.s.status == "Running" && self.s.restart.is_none() {
-                self.write(&format!("say Server restart in {} seconds", at - t))
-                    .await?;
-                self.s.restart = Some(at);
-                self.record("system", "Daily countdown", "Started");
+                Err(e) => {
+                    self.record("system", "Inactive profiles", "Failed");
+                    self.s.log(&e);
+                }
+            }
+        }
+        if self.reload.is_some_and(|i| i.elapsed().as_secs() >= 1) {
+            self.settings();
+            self.reload = None
+        }
+        if t.is_multiple_of(5) || self.s.host.total == 0 {
+            self.sys.refresh_cpu_usage();
+            self.sys.refresh_memory();
+            let disks = sysinfo::Disks::new_with_refreshed_list();
+            let disk = disks
+                .list()
+                .iter()
+                .filter(|d| {
+                    self.exe.starts_with(d.mount_point())
+                        || (cfg!(windows)
+                            && d.mount_point()
+                                .canonicalize()
+                                .is_ok_and(|p| self.exe.starts_with(p)))
+                })
+                .max_by_key(|d| d.mount_point().as_os_str().len())
+                .map(|d| (d.available_space(), d.total_space()));
+            self.s.host = Host {
+                cpu: self.sys.global_cpu_usage(),
+                ram: self.sys.used_memory(),
+                total: self.sys.total_memory(),
+                disk,
+                load: System::load_average().one,
+            };
+        }
+        if self.update_at.is_some_and(|i| i.elapsed().as_secs() > 180) {
+            self.s.updating = false;
+            self.update_at = None;
+            self.s
+                .log("Update did not exit within 180 seconds. Check SixM.");
+        }
+        if !self.s.updating {
+            self.backup_tick(t).await?;
+            if self.s.status == "Running"
+                && !self.backup_countdown
+                && let Some(at) = self.s.restart.or(self.s.next)
+            {
+                let left = at.saturating_sub(t);
+                let stage = [1800, 900, 600, 300, 240, 180, 120, 60, 30, 10, 5]
+                    .into_iter()
+                    .rev()
+                    .find(|v| left <= *v);
+                if let Some(v) = stage
+                    && left > 0
+                    && self.warning != Some((at, v))
+                {
+                    self.warning = Some((at, v));
+                    if (left == v || left + 1 == v) && !(v == 60 && self.s.restart.is_none()) {
+                        self.write(&format!("say Server restart in {left} seconds"))
+                            .await?;
+                    }
+                    if self.companion() {
+                        self.write(&format!("sa_restart {left}")).await?
+                    }
+                }
+            }
+
+            if let Some(at) = self.s.next {
+                if at <= t {
+                    self.s.next = self
+                        .s
+                        .daily
+                        .as_ref()
+                        .and_then(|time| operations::next(time, t).ok());
+                    if self.s.restart != Some(at) {
+                        self.record("system", "Daily restart", "Skipped")
+                    }
+                } else if at - t <= 60 && self.s.status == "Running" && self.s.restart.is_none() {
+                    self.write(&format!("say Server restart in {} seconds", at - t))
+                        .await?;
+                    self.s.restart = Some(at);
+                    self.record("system", "Daily countdown", "Started");
+                }
             }
         }
         let Some(child) = self.child.as_mut() else {
             return Ok(());
         };
         if let Some(exit) = child.try_wait()? {
-            self.exited(exit.success());
+            self.exited(exit.success(), exit.code() == Some(75));
             if std::mem::take(&mut self.backup_on_exit) {
                 if exit.success() {
                     self.automatic().await
@@ -517,6 +874,12 @@ impl Manager {
             }
             return Ok(());
         }
+        if self.s.status == "Running" && self.s.unconfirmed && self.s.polled {
+            match settings::finish(self.exe.parent().unwrap(), false) {
+                Ok(()) => self.s.unconfirmed = false,
+                Err(e) => self.s.log(&format!("Pending configuration marker: {e}")),
+            }
+        }
         let pid = Pid::from_u32(child.id().unwrap());
         self.sys
             .refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
@@ -525,7 +888,22 @@ impl Manager {
             self.s.memory = p.memory()
         }
         self.s.uptime = self.started.elapsed().as_secs();
-        if self.s.uptime > 60 {
+        let silence = self.s.heartbeat.map_or(0, |t| t.elapsed().as_secs());
+        if ((self.s.watchdog && silence >= 90)
+            || (self.s.unconfirmed && !self.s.polled && self.s.uptime >= 90))
+            && !self.s.updating
+        {
+            if self.s.unconfirmed {
+                self.s.log("Startup timed out. Stopping before rollback.");
+                self.child.as_mut().unwrap().kill().await?;
+                return Ok(());
+            }
+            self.failures = self.failures.saturating_add(1);
+            self.record("system", "Console unresponsive", "Timeout");
+            self.stop(self.failures <= 3)?;
+            return Ok(());
+        }
+        if self.s.uptime > 60 && silence < 10 {
             self.failures = 0
         }
         if self.s.status == "Running" {
@@ -546,7 +924,12 @@ impl Manager {
         }
         Ok(())
     }
-    pub async fn run(mut self, mut rx: mpsc::Receiver<Job>, updates: watch::Sender<String>) {
+    pub async fn run(
+        mut self,
+        mut rx: mpsc::Receiver<Job>,
+        updates: watch::Sender<String>,
+        publish: watch::Sender<Option<serde_json::Value>>,
+    ) {
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let shutdown = crate::shutdown();
@@ -560,7 +943,7 @@ impl Manager {
                 }
                 Some((session, action, reply)) = rx.recv() => {
                     let summary = operations::describe(&action);
-                    let result = self.action(action).await;
+                    let result = if self.allowed(&session,&action){self.action(action,&session.name).await}else{Err("Permission denied".into())};
                     match &result {
                         Ok(()) => self.record(&session.name, &summary, "Accepted"),
                         Err(_) => self.record(&session.name, "Action rejected", "Rejected"),
@@ -571,6 +954,10 @@ impl Manager {
                     if let Err(e) = self.tick().await { self.s.log(&e.to_string()) }
                 }
             }
+            if let Err(e) = self.recorder.flush(&self.db, &self.s, now()) {
+                self.s.log(&format!("Log archive unavailable: {e}"))
+            }
+            publish.send_replace(crate::community::publish(&self.s));
             updates.send_replace(serde_json::to_string(&self.s).unwrap());
         }
         if self.child.is_some() {

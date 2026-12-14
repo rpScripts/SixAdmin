@@ -1,13 +1,35 @@
+import { t } from "./language";
+import { Profiles } from "./archive";
 import { useState } from "react";
-import { duration, type Panel, type Player } from "./model";
+import type { Panel, Player } from "./model";
 import { Console } from "./dashboard";
 export function Players({ s, send, ask }: Panel) {
-	const [query, filter] = useState("");
+	const notices = s.resources.some((r) => r.name === "sixadmin" && r.running);
+	async function extra(p: Player, kind: string, label: string) {
+		const notice = kind === "warn" || kind === "message";
+		const value = await ask({
+			title: `${t(label)} · #${p.id} ${p.name}`,
+			description: notice
+				? kind === "warn"
+					? "Send a private warning and record it on this profile."
+					: "Send a private notice."
+				: "Verify the player before changing in-game admin rights. SixM saves this change.",
+			action: label,
+			field: notice ? t("Message") : undefined,
+			limit: 140,
+			danger: !notice,
+		});
+		if (value !== null) await send(kind, value, `${p.id}:${p.key}`);
+	}
 	async function moderate(p: Player, verb: string) {
 		const invite = verb === "whitelist add";
 		const reason = await ask({
 			title: `${p.name} · #${p.id}`,
-			action: invite ? "Invite" : verb === "ban" ? "Ban player" : "Kick player",
+			action: invite
+				? t("Invite")
+				: verb === "ban"
+					? t("Ban player")
+					: "Kick player",
 			description: invite
 				? "Add this player to the whitelist?"
 				: verb === "ban"
@@ -23,7 +45,7 @@ export function Players({ s, send, ask }: Panel) {
 		<>
 			<section className="card list">
 				<h2>Online · {s.players.length}</h2>
-				{!s.players.length && <p>No players connected.</p>}
+				{!s.players.length && <p>{t("No players connected.")}</p>}
 				{s.players.map((p) => (
 					<div className="row" key={p.key}>
 						<div>
@@ -33,7 +55,29 @@ export function Players({ s, send, ask }: Panel) {
 							<small>{p.key}</small>
 						</div>
 						<div className="actions">
-							{(s.role === "operator"
+							{[
+								...(notices
+									? [
+											["warn", "Warn"],
+											["message", "Message"],
+										]
+									: []),
+								...(s.role === "operator"
+									? [
+											["admin_add", "Grant admin"],
+											["admin_remove", "Revoke admin"],
+										]
+									: []),
+							].map(([kind, label]) => (
+								<button
+									type="button"
+									key={kind}
+									onClick={() => extra(p, kind, label)}
+								>
+									{t(label)}
+								</button>
+							))}
+							{(s.role === "operator" || s.scopes?.includes("invite")
 								? ["whitelist add", "kick", "ban"]
 								: ["kick", "ban"]
 							).map((v) => (
@@ -54,54 +98,7 @@ export function Players({ s, send, ask }: Panel) {
 					</div>
 				))}
 			</section>
-			{s.role === "operator" && (
-				<section className="card list">
-					<h2>Recent players</h2>
-					<p>
-						Estimated playtime by short key. Keys can change or collide. Verify
-						identity before taking action.
-					</p>
-					<input
-						aria-label="Search history"
-						value={query}
-						onChange={(e) => filter(e.target.value)}
-						placeholder="Search name or short key…"
-					/>
-					{s.history
-						.filter((p) =>
-							(p.name + p.key).toLowerCase().includes(query.toLowerCase()),
-						)
-						.map((p) => (
-							<div className="row" key={p.key}>
-								<div>
-									<b>{p.name}</b>
-									<small>
-										{p.key} · {duration(p.seconds)} ·{" "}
-										{new Date(p.last * 1000).toLocaleString()}
-									</small>
-									{p.note && <p>{p.note}</p>}
-								</div>
-								<button
-									type="button"
-									onClick={async () => {
-										const note = await ask({
-											title: p.name,
-											description:
-												"Only operators can see notes. Clear the field to remove the note.",
-											field: "Player note",
-											initial: p.note,
-											limit: 500,
-											action: "Save note",
-										});
-										if (note !== null) void send("note", note, p.key);
-									}}
-								>
-									{p.note ? "Edit note" : "Add note"}
-								</button>
-							</div>
-						))}
-				</section>
-			)}
+			{s.role === "operator" && <Profiles s={s} send={send} ask={ask} />}
 		</>
 	);
 }
@@ -117,7 +114,7 @@ export function Resources({ s, send, ask }: Panel) {
 				aria-label="Find resource"
 				value={query}
 				onChange={(e) => filter(e.target.value)}
-				placeholder="Find a resource…"
+				placeholder={t("Find a resource…")}
 			/>
 			{s.resources
 				.filter((r) => r.name.toLowerCase().includes(query.toLowerCase()))
@@ -132,7 +129,7 @@ export function Resources({ s, send, ask }: Panel) {
 							</small>
 						</div>
 						<div className="actions">
-							{s.role === "operator" &&
+							{(s.role === "operator" || s.scopes?.includes("resources")) &&
 								(r.running ? ["Restart", "Stop"] : ["Start"]).map((v) => (
 									<button
 										type="button"
@@ -218,7 +215,7 @@ export function Moderation({ s, send, ask }: Panel) {
 									void command(v);
 								}}
 							>
-								{label}
+								{t(label)}
 							</button>
 						))}
 					{(s.role === "operator"

@@ -1,0 +1,27 @@
+services:
+  panel:
+    image: ${SIXADMIN_IMAGE:-ubuntu:26.04}
+    user: "${SIXADMIN_UID:-1000}:${SIXADMIN_GID:-1000}"
+    working_dir: /server
+    command: ["/opt/sixadmin", "/server/sixm-server"]
+    init: true
+    stop_grace_period: 35s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SIXADMIN_CONTAINER: "1"
+      SIXADMIN_PASSWORD: ${SIXADMIN_PASSWORD:?Supply the panel password}
+      SIXADMIN_TEAM: ${SIXADMIN_TEAM:-}
+    volumes:
+      - type: bind
+        source: ${SIXADMIN_BINARY:?Set the path to the executable}
+        target: /opt/sixadmin
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SIXM_DIRECTORY:?Set the initialized SixM directory}
+        target: /server
+        bind: {create_host_path: false}
+    ports:
+      - "127.0.0.1:34120:34120"
+      - "30120:30120/udp"

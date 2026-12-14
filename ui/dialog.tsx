@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { useEffect, useRef, useState } from "react";
 export type Question = {
 	title: string;
@@ -61,7 +62,7 @@ export function useQuestion() {
 				)}
 				<div className="actions">
 					<button type="button" onClick={() => close(null)}>
-						Cancel
+						{t("Cancel")}
 					</button>
 					<button
 						type="submit"

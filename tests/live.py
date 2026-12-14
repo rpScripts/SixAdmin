@@ -84,6 +84,46 @@ def exercise():
     request("/login", password).close()
     events = request("/api/events")
     until(lambda s: s["status"] == "Stopped")
+    request("/api/status",status=404).close()
+    assert json.load(request("/health"))["ok"]
+    settings=until(lambda s:s["settings"])["settings"]
+    settings["name"]="Preview"
+    settings["world"]["people"]=0.75
+    action("settings",json.dumps(settings))
+    until(lambda s:s["unconfirmed"] and s["name"]=="Preview")
+    action("settings",json.dumps(settings),status=400)
+    action("rollback")
+    until(lambda s:not s["unconfirmed"])
+    action("settings",json.dumps(settings))
+    action("companion")
+    action("companion",status=400)
+    community=dict(enabled=True,brand="Test",tagline="",website="",discord="",logo="",address="",invite=False,names=False)
+    action("community",json.dumps(community))
+    action("schedule","04:10,05:10")
+    action("backup_schedule","05:10/7",status=400)
+    action("watchdog","on")
+    action("permissions",'["world"]',"staff")
+    action("permissions",'["operator"]',"staff",status=400)
+    helper = dict(role="moderator", password=secrets.token_urlsafe(24))
+    action("account_add", json.dumps(dict(helper, role="operator")), "limited", 400)
+    action("account_add", json.dumps(helper), "limited")
+    action("account_add", json.dumps(helper), "limited", 400)
+    action("permissions", '["restart"]', "limited")
+    until(lambda s: s["temporary"] == ["limited"])
+    owner = http
+    http = build_opener(HTTPCookieProcessor(CookieJar()))
+    time.sleep(1.1)
+    request("/login", dict(username="limited", password=helper["password"])).close()
+    action("account_add", json.dumps(helper), "guest", 403)
+    temporary = http
+    http = owner
+    action("account_revoke", "", "limited")
+    action("account_revoke", "", "staff", 400)
+    http = temporary
+    request("/api/events", status=401).close()
+    http = owner
+    until(lambda s: "limited" not in s["team"] and "limited" not in s["grants"])
+    print("PASS temporary account restrictions and session revocation")
     theme = {"font": "system", "size": 16, "accent": "#66e2bf"}
     action("appearance", json.dumps(theme))
     until(lambda s: s["appearance"] == theme)
@@ -98,11 +138,24 @@ def exercise():
     action("start")
     until(lambda s: s["status"] == "Running" and len(s["resources"]) > 0)
     snapshot = until(lambda s: s["resources"] and s["uptime"] >= 2)
+    assert snapshot["fingerprint"] and not snapshot["invite"] and not snapshot["unconfirmed"]
+    assert any(r["name"]=="sixadmin" and r["running"] for r in snapshot["resources"])
+    action("world",json.dumps(settings["world"]))
+    action("world",json.dumps(dict(settings["world"],traffic=2)),status=400)
+    action("reach","home")
+    action("reach","home\nadmin",status=400)
+    print("PASS offline settings, rollback, world, companion, status and multi-schedule")
     if "--native" in sys.argv:
         assert snapshot["native_players"] and snapshot["native_resources"]
     if "--legacy" in sys.argv:
         assert not snapshot["native_players"] and not snapshot["native_resources"]
     print("PASS server adapter", "native" if snapshot["native_resources"] else "legacy")
+    action("update")
+    until(lambda s:s["updating"])
+    action("restart","1",status=400)
+    until(lambda s:s["status"]=="Running" and s["resources"] and not s["updating"] and
+          any(row[3:]==["Server exit","Update restart"] for row in s["audit"]),65)
+    print("PASS update lifecycle and supervisor relaunch on exit 75")
     action("backup", status=400)
     action("start", status=400)
     command("say hello\nwho everyone", status=400)
@@ -121,6 +174,17 @@ def exercise():
     first = bot()
     player = until(lambda s: s["players"] and s["history"])["players"][0]
     key = player["key"]
+    identity=str(player["id"])+":"+key
+    action("warn","Slow down",identity)
+    logged("SixAdmin notice sent")
+    assert json.load(request("/api/archive?kind=warn"))[0][3]==key
+    assert json.load(request("/api/archive?kind=sessions&key="+key))
+    assert json.load(request("/api/archive?kind=24h"))
+    public=json.load(request("/api/status"))
+    assert not public["players"] and not public["invite"] and not public["fingerprint"] and "logs" not in public
+    action("admin_add","","1:stale",400)
+    action("admin_add","",identity)
+    action("admin_remove","",identity)
     action("note", "test record", key)
     until(lambda s: s["history"][0]["note"] == "test record")
     owner_http, owner_events = http, events
@@ -131,6 +195,10 @@ def exercise():
         events = request("/api/events")
         limited = until(lambda s: s["username"] == name)
         assert not limited["audit"] and not limited["history"] and not limited["address"]
+        assert "settings" not in limited and "fingerprint" not in limited and "team" not in limited
+        request("/api/archive?kind=warn",status=403).close()
+        action("world",json.dumps(settings["world"]),status=204 if name=="staff" else 403)
+        action("permissions","[]","staff",403)
         action("stop", status=403)
         action("backup", status=403)
         action("restore", "a" * 32, status=403)
@@ -159,6 +227,21 @@ def exercise():
     logged("Added invitation 1")
     command("whitelist remove 1")
     logged("Removed invitation 1")
+    (root / "sixadmin-members.json").write_text(json.dumps({"42": "a"*64}))
+    http = build_opener(HTTPCookieProcessor(CookieJar()))
+    time.sleep(1.1)
+    request("/login", dict(username="bridge", password=team["bridge"]["password"])).close()
+    action("discord_invite", "missing", status=400)
+    action("discord_invite", "43", status=400)
+    action("discord_invite", "42")
+    action("stop", status=403)
+    command("whitelist on", status=403)
+    command("ban #1", status=403)
+    http = owner_http
+    logged("Added invitation 2")
+    command("whitelist remove 2")
+    logged("Removed invitation 2")
+    print("PASS mapped Discord role invitation and restricted service account")
     command("whitelist on")
     logged("Whitelist on")
     command("whitelist off")
@@ -280,7 +363,8 @@ with tempfile.TemporaryDirectory(prefix="SixAdmin QA ") as temp:
             raise ValueError(field)
     config.write_text(text)
     password = secrets.token_urlsafe(32)
-    team = {"watch": {"role":"viewer","password":secrets.token_urlsafe(24)},
+    team = {"bridge":{"role":"bridge","password":secrets.token_urlsafe(24)},
+            "watch": {"role":"viewer","password":secrets.token_urlsafe(24)},
             "staff": {"role":"moderator","password":secrets.token_urlsafe(24)}}
     bots = []
     installer = os.environ.get("TEST_INSTALLER", "target/release/sixadmin" + suffix)
@@ -293,7 +377,7 @@ with tempfile.TemporaryDirectory(prefix="SixAdmin QA ") as temp:
     assert config.read_text() == text
     print("PASS portable install and overwrite protection")
     panel = sp.Popen([installed], cwd=root,
-                     env=dict(os.environ, SIXADMIN_NO_BROWSER="1", SIXADMIN_PASSWORD=password,
+                     env=dict(os.environ, SIXM_SERVER_UPDATE="off", SIXADMIN_NO_BROWSER="1", SIXADMIN_PASSWORD=password,
                               SIXADMIN_TEAM=json.dumps(team)))
     try:
         exercise()

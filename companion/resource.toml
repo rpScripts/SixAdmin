@@ -1,0 +1,4 @@
+description = "SixAdmin player tools and private moderation notices"
+version = "1.0"
+server_scripts = ["server.luau"]
+client_scripts = ["client.luau"]

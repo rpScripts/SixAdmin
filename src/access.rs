@@ -11,12 +11,13 @@ use subtle::ConstantTimeEq;
 pub enum Role {
     Operator,
     Moderator,
+    Bridge,
     Viewer,
 }
 
 #[derive(Deserialize)]
 pub struct Account {
-    role: Role,
+    pub role: Role,
     password: String,
 }
 pub type Team = HashMap<String, Account>;
@@ -34,19 +35,34 @@ pub fn team(password: String, extra: &str) -> Result<Team, &'static str> {
         },
     );
     for (name, user) in &users {
-        if name.is_empty()
-            || name.len() > 32
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-        {
-            return Err("Use 1–32 letters, digits, underscores or hyphens per username");
-        }
-        if user.password.trim().len() < 12 {
-            return Err("Every password must be at least 12 characters");
-        }
+        validate(name, user)?;
     }
     Ok(users)
+}
+fn validate(name: &str, user: &Account) -> Result<(), &'static str> {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    {
+        return Err("Use 1–32 letters, digits, underscores or hyphens per username");
+    }
+    if user.password.trim().len() < 12 {
+        return Err("Every password must be at least 12 characters");
+    }
+    Ok(())
+}
+
+pub fn temporary(name: &str, raw: &str) -> Result<Account, String> {
+    let account: Account = serde_json::from_str(raw).map_err(|_| "Invalid account settings")?;
+    if !matches!(account.role, Role::Moderator | Role::Viewer)
+        || matches!(name, "operator" | "system" | "bridge")
+    {
+        return Err("Use a non-reserved name and a moderator or viewer role.".into());
+    }
+    validate(name, &account)?;
+    Ok(account)
 }
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -89,7 +105,24 @@ impl Session {
         };
         s["username"] = self.name.clone().into();
         s["role"] = serde_json::json!(self.role);
+        s["scopes"] = s["grants"][&self.name].clone();
+        if self.role == Role::Bridge {
+            return serde_json::json!({"role":"bridge","name":s["name"],"status":s["status"],"players":s["players"],"restart":s["restart"],"slots":s["slots"]}).to_string();
+        }
         if self.role != Role::Operator {
+            for field in [
+                "community",
+                "settings",
+                "grants",
+                "team",
+                "temporary",
+                "invite",
+                "fingerprint",
+                "host",
+            ] {
+                s.as_object_mut().unwrap().remove(field);
+            }
+
             s["backup_time"] = serde_json::Value::Null;
             s["backup_next"] = serde_json::Value::Null;
             s["backup_keep"] = 0.into();
@@ -114,17 +147,32 @@ impl Session {
         s.to_string()
     }
 }
+pub const SCOPES: [&str; 4] = ["restart", "resources", "world", "invite"];
+pub fn scope(a: &Action) -> Option<&'static str> {
+    match a.kind.as_str() {
+        "restart" => Some("restart"),
+        "world" => Some("world"),
+        "command" => match a.value.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["start" | "stop" | "restart" | "ensure", _] => Some("resources"),
+            ["whitelist", "add", _] => Some("invite"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 impl Role {
     pub fn permits(self, a: &Action) -> bool {
         match self {
             Self::Operator => true,
             Self::Viewer => false,
+            Self::Bridge => a.kind == "discord_invite" || scope(a) == Some("invite"),
             Self::Moderator => {
-                a.kind == "command"
-                    && matches!(
-                        a.value.split_whitespace().next(),
-                        Some("kick" | "ban" | "unban" | "bans" | "announce")
-                    )
+                matches!(a.kind.as_str(), "warn" | "message")
+                    || a.kind == "command"
+                        && matches!(
+                            a.value.split_whitespace().next(),
+                            Some("kick" | "ban" | "unban" | "bans" | "announce")
+                        )
             }
         }
     }
@@ -170,5 +218,29 @@ mod tests {
         let v=s.view(r#"{"players":["secret"],"logs":[[1,"secret"]],"history":["secret"],"audit":["secret"],"address":"secret"}"#.into());
         assert!(!v.contains("secret"));
         assert!(v.contains("\"online\":1"))
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::*;
+    #[test]
+    fn bridge_can_only_invite() {
+        let mut action = Action {
+            kind: "command".into(),
+            key: "12345678".into(),
+            value: "whitelist add #1".into(),
+        };
+        assert!(Role::Bridge.permits(&action));
+        for line in [
+            "whitelist on",
+            "admin add #1",
+            "kick #1",
+            "whitelist remove 1",
+            "whitelist add #1\nrestart",
+        ] {
+            action.value = line.into();
+            assert!(!Role::Bridge.permits(&action))
+        }
     }
 }

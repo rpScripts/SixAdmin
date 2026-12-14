@@ -1,3 +1,4 @@
+import type { Settings, Community } from "./server";
 import type { Ask } from "./dialog";
 export type Player = { name: string; id: number; key: string };
 export type Theme = {
@@ -6,6 +7,26 @@ export type Theme = {
 	size: number;
 };
 export type Snapshot = {
+	settings: Settings | null;
+	community: Community;
+	unconfirmed: boolean;
+	companion: boolean;
+	watchdog: boolean;
+	cleanup: boolean;
+	updating: boolean;
+	scopes?: string[];
+	team: Record<string, string>;
+	temporary: string[];
+	grants: Record<string, string[]>;
+	fingerprint: string | null;
+	invite: string | null;
+	host: {
+		cpu: number;
+		ram: number;
+		total: number;
+		disk: [number, number] | null;
+		load: number;
+	};
 	appearance: Theme;
 	backup_time: string | null;
 	backup_next: number | null;

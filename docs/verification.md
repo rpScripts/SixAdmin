@@ -27,3 +27,11 @@ An operator also created, verified and restored a snapshot in Chromium. A local 
 The installer suite uses a disposable, initialized folder containing spaces. It checks installation, refusal to overwrite, unchanged configuration, startup of the installed binary, operator preferences, role restrictions, cancellation of a scheduled backup and a second countdown that reaches its actual UTC time. It checks the resulting automatic snapshot, relaunch, verification and restore. The Unix suite also exercises crash recovery.
 
 In Chromium, an operator changed the accent, font and size. A separate viewer received the same accent. At 390 × 844 the appearance editor, backup schedule and overview fit horizontally with monospace at 17 px. An offline scheduled backup produced a verified automatic recovery point and left the server stopped. The screenshots use disposable data.
+
+## 0.3 preview
+
+The installer suite also exercises the offline settings editor, rollback, community field filtering, multiple restart times and backup conflicts, temporary account creation and revocation, restricted Discord invitation requests with fictional bindings, the companion server script, notices, player sessions and the metrics archive. It sets `SIXM_SERVER_UPDATE=off` to verify the complete native update restart and supervisor handoff on exit 75 without replacing the pinned executable.
+
+A local Chromium pass exercised the sign-in language switch, live weather changes and resulting SixM output, permission changes, updating, saving an offline configuration and starting with the new name. All eleven operator sections and the public status page fit at 390 CSS pixels. The Mac update check returned to build 191 because no compatible binary was available. The home recipe and Compose health route were also exercised in a Linux ARM64 test environment.
+
+Run the optional worker tests with `python -m unittest integrations.test_bridge` after installing its requirements. Those tests use mocked interactions and destinations. They do not prove delivery to a live Discord guild or external webhook. Interactive F3 operation, a replacement with a newer signed build and long-term chart accuracy require separate validation.

@@ -754,3 +754,149 @@ aside {
 		min-width: 0;
 	}
 }
+select {
+	font: inherit;
+	border: 1px solid #495464;
+	background: #0b0f15;
+	color: inherit;
+	border-radius: 7px;
+	padding: 10px;
+	min-width: 0;
+}
+.fields,
+.stack fieldset,
+.stack {
+	display: grid;
+	gap: 16px;
+	width: 100%;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: none;
+}
+.fields {
+	grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+.fields label {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+}
+.fields input,
+.fields select {
+	width: 100%;
+}
+.app .actions,
+.row,
+.graphbar,
+.host {
+	flex-wrap: wrap;
+}
+.row > div,
+.row code,
+.public,
+.app .actions {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.row > div:first-child {
+	flex: 1 1 155px;
+}
+.row code {
+	display: block;
+	margin-top: 6px;
+}
+.row .actions {
+	max-width: 100%;
+}
+.host {
+	display: flex;
+	gap: 8px 22px;
+	color: var(--dim);
+	font-size: 13px;
+}
+.host b,
+a {
+	color: var(--accent);
+}
+.check,
+.fields .check {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.check input,
+.fields .check input {
+	flex: none;
+	width: 17px;
+	height: 17px;
+}
+input[type="range"],
+input[type="checkbox"] {
+	accent-color: var(--accent);
+	padding: 0;
+}
+.stack fieldset .primary {
+	justify-self: start;
+}
+fieldset:disabled {
+	opacity: 0.65;
+}
+h3 {
+	margin: 6px 0 0;
+}
+.public {
+	max-width: 740px;
+	margin: 6vh auto;
+}
+.public img {
+	width: 54px;
+	height: 54px;
+	object-fit: contain;
+}
+.record {
+	display: grid;
+	grid-template-columns: 165px 145px 1fr;
+	gap: 8px;
+	font-size: 13px;
+	overflow-wrap: anywhere;
+	border-top: 1px solid var(--line);
+	padding-top: 10px;
+}
+.record time {
+	color: var(--dim);
+}
+@media (min-width: 901px) {
+	.app nav {
+		gap: 2px;
+	}
+	.app nav button {
+		padding: 10px 12px;
+	}
+}
+@media (max-width: 900px) {
+	.app nav {
+		display: grid;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+	}
+	.app nav button {
+		padding: 7px 0;
+	}
+	.record {
+		grid-template-columns: 1fr;
+	}
+}
+@media (max-width: 650px) {
+	.app nav {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	.graphbar .actions {
+		gap: 4px;
+	}
+	.graphbar button {
+		padding: 6px 9px;
+	}
+}
+.login .lang {
+	align-self: flex-end;
+}

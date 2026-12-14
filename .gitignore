@@ -13,3 +13,10 @@
 
 .sixadmin-backups/
 /data/
+
+__pycache__/
+sixadmin-message-id
+.sixadmin-*.toml
+.sixadmin-pending
+server.*.tmp
+sixadmin-members.json

@@ -1,5 +1,9 @@
 mod access;
+mod archive;
 mod backup;
+mod community;
+mod companion;
+mod settings;
 mod setup;
 use access::{Login, Session, Team};
 use axum::Extension;
@@ -33,8 +37,10 @@ use tokio_stream::{StreamExt, wrappers::WatchStream};
 struct Assets;
 #[derive(Clone)]
 struct App {
+    public: watch::Receiver<Option<serde_json::Value>>,
+    db: std::path::PathBuf,
     address: String,
-    users: Arc<Team>,
+    users: Arc<Mutex<Team>>,
     sessions: Arc<Mutex<Vec<Session>>>,
     last_login: Arc<Mutex<Option<Instant>>>,
     events: watch::Receiver<String>,
@@ -50,7 +56,7 @@ async fn guard(State(app): State<App>, mut req: Request, next: Next) -> Response
     {
         return Code::FORBIDDEN.into_response();
     }
-    if req.uri().path().starts_with("/api/") {
+    if req.uri().path().starts_with("/api/") && req.uri().path() != "/api/status" {
         let session = app
             .sessions
             .lock()
@@ -68,7 +74,7 @@ async fn guard(State(app): State<App>, mut req: Request, next: Next) -> Response
         .insert("cache-control", "no-store".parse().unwrap());
     r.headers_mut().insert(
         "content-security-policy",
-        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        "default-src 'self'; img-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
             .parse()
             .unwrap(),
     );
@@ -88,7 +94,8 @@ async fn login(State(a): State<App>, Json(p): Json<Login>) -> Response {
         return Code::TOO_MANY_REQUESTS.into_response();
     }
     *last = Some(Instant::now());
-    let Some(session) = p.verify(&a.users) else {
+    let users = a.users.lock().unwrap();
+    let Some(session) = p.verify(&users) else {
         return Code::UNAUTHORIZED.into_response();
     };
     let mut sessions = a.sessions.lock().unwrap();
@@ -111,7 +118,7 @@ async fn action(
     Extension(session): Extension<Session>,
     Json(cmd): Json<state::Action>,
 ) -> Response {
-    if !session.role.permits(&cmd) {
+    if !session.role.permits(&cmd) && access::scope(&cmd).is_none() {
         return (Code::FORBIDDEN, "This role cannot perform that action.").into_response();
     }
     let (send, recv) = oneshot::channel();
@@ -120,6 +127,9 @@ async fn action(
     }
     match recv.await {
         Ok(Ok(())) => Code::NO_CONTENT.into_response(),
+        Ok(Err(message)) if message == "Permission denied" => {
+            (Code::FORBIDDEN, message).into_response()
+        }
         Ok(Err(message)) => (Code::BAD_REQUEST, message).into_response(),
         Err(_) => Code::SERVICE_UNAVAILABLE.into_response(),
     }
@@ -144,7 +154,7 @@ async fn events_handler(
 }
 async fn asset(uri: axum::http::Uri) -> Response {
     let path = match uri.path() {
-        "/" => "index.html",
+        "/" | "/status" => "index.html",
         v => v.trim_start_matches('/'),
     };
     let Some(file) = Assets::get(path) else {
@@ -196,21 +206,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Set SIXADMIN_PASSWORD to at least 12 characters.".into());
     }
     let address = "127.0.0.1:34120".to_string();
-    let socket = tokio::net::TcpListener::bind(&address).await?;
+    let bind = if std::env::var("SIXADMIN_CONTAINER").as_deref() == Ok("1") {
+        "0.0.0.0:34120"
+    } else {
+        &address
+    };
+    let socket = tokio::net::TcpListener::bind(bind).await?;
+    let (publish, public) = watch::channel(None);
     let (tx, rx) = mpsc::channel(16);
     let (updates, events) = watch::channel(String::new());
     let app = App {
+        public,
+        db: exe.parent().unwrap().join("sixadmin.sqlite3"),
         address: address.clone(),
-        users: Arc::new(access::team(
+        users: Arc::new(Mutex::new(access::team(
             password,
-            &std::env::var("SIXADMIN_TEAM").unwrap_or_else(|_| "{}".into()),
-        )?),
+            &std::env::var("SIXADMIN_TEAM")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "{}".into()),
+        )?)),
         sessions: Default::default(),
         last_login: Default::default(),
         events,
         tx,
     };
+    let manager = server::Manager::new(exe, &app)?;
     let router = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(serde_json::json!({"ok":true,"version":env!("CARGO_PKG_VERSION")}))
+            }),
+        )
+        .route("/api/status", get(community::status))
+        .route("/api/archive", get(archive::read))
         .route("/login", post(login))
         .route(
             "/api/logout",
@@ -235,14 +265,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .fallback(asset)
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
-    let manager = server::Manager::new(exe)?;
+
     println!("SixAdmin • http://{address}");
     if interactive && std::env::var_os("SIXADMIN_NO_BROWSER").is_none() {
         setup::browser();
     }
     tokio::select! {
         result=axum::serve(socket,router).into_future()=>result?,
-        _=manager.run(rx,updates)=>{}
+        _=manager.run(rx,updates,publish)=>{}
     }
     Ok(())
 }

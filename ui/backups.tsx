@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { useState } from "react";
 import { CalendarClock, Archive, ShieldCheck, RotateCcw } from "lucide-react";
 import type { Panel } from "./model";
@@ -40,7 +41,8 @@ export function Backups({ s, ask, send }: Panel) {
 			<section className="card list">
 				<h2>
 					<CalendarClock />
-					Daily backup <small>{s.backup_time ? "Enabled" : "Off"}</small>
+					{t("Daily backup")}
+					<small>{s.backup_time ? t("Enabled") : t("Off")}</small>
 				</h2>
 				<p>
 					Keep SixAdmin open. Running servers warn players up to a minute ahead,
@@ -70,7 +72,7 @@ export function Backups({ s, ask, send }: Panel) {
 					}}
 				>
 					<label>
-						Time (UTC){" "}
+						{t("Time (UTC)")}{" "}
 						<input
 							aria-label="Daily backup time UTC"
 							type="time"
@@ -80,7 +82,7 @@ export function Backups({ s, ask, send }: Panel) {
 						/>
 					</label>
 					<label>
-						Automatic snapshots{" "}
+						{t("Automatic snapshots")}{" "}
 						<select
 							value={keep}
 							onChange={(e) => retain(Number(e.target.value))}
@@ -103,7 +105,7 @@ export function Backups({ s, ask, send }: Panel) {
 					</button>
 					{s.backup_time && (
 						<button type="button" onClick={() => send("backup_schedule", "")}>
-							Disable
+							{t("Disable")}
 						</button>
 					)}
 				</form>
@@ -117,7 +119,7 @@ export function Backups({ s, ask, send }: Panel) {
 			<section className="card list">
 				<h2>
 					<Archive />
-					Offline snapshots
+					{t("Offline snapshots")}
 				</h2>
 				<p>
 					Includes the default configuration, access lists, character names,
@@ -135,7 +137,7 @@ export function Backups({ s, ask, send }: Panel) {
 						disabled={blocked}
 						onClick={() => run("backup")}
 					>
-						Create snapshot
+						{t("Create snapshot")}
 					</button>
 					{!stopped && (
 						<small>Stop SixM to create, verify or restore a snapshot.</small>
@@ -147,7 +149,8 @@ export function Backups({ s, ask, send }: Panel) {
 			</section>
 			<section className="card list">
 				<h2>
-					Recovery points <small>{s.backups.length} total</small>
+					{t("Recovery points")}
+					<small>{s.backups.length} total</small>
 				</h2>
 				{!s.backups.length && <p>No snapshots yet.</p>}
 				{s.backups.map((b) => (
@@ -169,7 +172,7 @@ export function Backups({ s, ask, send }: Panel) {
 								onClick={() => run("verify", b.id)}
 							>
 								<ShieldCheck />
-								Verify
+								{t("Verify")}
 							</button>
 							<button
 								type="button"
@@ -177,7 +180,7 @@ export function Backups({ s, ask, send }: Panel) {
 								onClick={() => run("restore", b.id)}
 							>
 								<RotateCcw />
-								Restore
+								{t("Restore")}
 							</button>
 						</div>
 					</div>

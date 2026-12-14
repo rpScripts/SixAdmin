@@ -1,3 +1,4 @@
+import { t } from "./language";
 import { useState, type CSSProperties } from "react";
 import { Palette, Check, RotateCcw } from "lucide-react";
 import type { Panel, Theme } from "./model";
@@ -47,7 +48,8 @@ export function Appearance({ s, send }: Panel) {
 	return (
 		<section className="card list">
 			<h2>
-				<Palette /> Appearance
+				<Palette />
+				{t("Appearance")}
 			</h2>
 			<p>
 				Applies to everyone signed in to this server. Preview your changes
@@ -90,7 +92,7 @@ export function Appearance({ s, send }: Panel) {
 					</fieldset>
 					<div className="actions">
 						<label>
-							Typeface{" "}
+							{t("Typeface")}{" "}
 							<select
 								value={draft.font}
 								onChange={(e) =>
@@ -104,7 +106,7 @@ export function Appearance({ s, send }: Panel) {
 							</select>
 						</label>
 						<label>
-							Text size{" "}
+							{t("Text size")}{" "}
 							<select
 								value={draft.size}
 								onChange={(e) => edit({ size: Number(e.target.value) })}
@@ -124,7 +126,7 @@ export function Appearance({ s, send }: Panel) {
 					<span>
 						{s.online ?? s.players.length} players · {s.status}
 					</span>
-					<b>Overview</b>
+					<b>{t("Overview")}</b>
 				</div>
 			</div>
 			<div className="actions">
@@ -136,11 +138,11 @@ export function Appearance({ s, send }: Panel) {
 						report(await send("appearance", JSON.stringify(draft)))
 					}
 				>
-					Save appearance
+					{t("Save appearance")}
 				</button>
 				<button type="button" onClick={() => edit(defaults)}>
 					<RotateCcw size={16} />
-					Defaults
+					{t("Defaults")}
 				</button>
 				{changed && (
 					<button type="button" onClick={() => edit(s.appearance)}>

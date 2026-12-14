@@ -11,6 +11,23 @@ pub struct Action {
 }
 #[derive(Default, Serialize)]
 pub struct Snapshot {
+    pub settings: Option<crate::settings::Settings>,
+    pub unconfirmed: bool,
+    pub community: crate::community::Community,
+    pub temporary: std::collections::BTreeSet<String>,
+    pub team: std::collections::BTreeMap<String, crate::access::Role>,
+    pub grants: std::collections::BTreeMap<String, Vec<String>>,
+    pub host: Host,
+    pub fingerprint: Option<String>,
+    pub invite: Option<String>,
+    pub watchdog: bool,
+    pub cleanup: bool,
+    pub updating: bool,
+    pub companion: bool,
+    #[serde(skip)]
+    pub polled: bool,
+    #[serde(skip)]
+    pub heartbeat: Option<std::time::Instant>,
     pub appearance: crate::preferences::Appearance,
     pub backup_time: Option<String>,
     pub backup_next: Option<u64>,
@@ -38,6 +55,14 @@ pub struct Snapshot {
     pub pending: Option<(usize, Vec<Resource>)>,
     #[serde(skip)]
     pub seq: u64,
+}
+#[derive(Default, Serialize)]
+pub struct Host {
+    pub cpu: f32,
+    pub ram: u64,
+    pub total: u64,
+    pub load: f64,
+    pub disk: Option<(u64, u64)>,
 }
 #[derive(Serialize, Debug)]
 pub struct Profile {
@@ -70,8 +95,9 @@ static RESOURCE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static STAMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d\d:\d\d:\d\d ").unwrap());
-static PRIVATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)[0-9a-f]{32,}|sixm://\S+").unwrap());
+static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)[0-9a-f]{32,}|sixm://\S+|sixm-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}").unwrap()
+});
 
 fn roster(line: &str) -> Option<Vec<Player>> {
     let cap = ROSTER.captures(line)?;
@@ -112,8 +138,24 @@ impl Snapshot {
             .and_then(|s| s.split_once(" (UDP/QUIC)"))
         {
             self.address = addr.into();
+            if let Some((_, fp)) = body.split_once("certificate sha256 ")
+                && crate::community::code(fp).is_some()
+            {
+                self.fingerprint = Some(fp.into());
+                self.invite = None
+            }
+            self.heartbeat = Some(std::time::Instant::now());
             if self.status == "Starting" {
                 self.status = "Running"
+            }
+        }
+        if let Some(reach) = body.strip_prefix("who can join: ") {
+            self.invite = if (reach.starts_with("friends ") || reach.starts_with("everyone"))
+                && !reach.contains("at your `public` address")
+            {
+                self.fingerprint.as_deref().and_then(crate::community::code)
+            } else {
+                None
             }
         }
         if body.starts_with('{')
@@ -130,6 +172,8 @@ impl Snapshot {
                         .iter()
                         .all(|p| p.key.len() == 8 && p.key.bytes().all(|b| b.is_ascii_hexdigit()))
                 {
+                    self.heartbeat = Some(std::time::Instant::now());
+                    self.polled = true;
                     self.players = players;
                     self.native_players = true;
                 } else {
@@ -140,6 +184,7 @@ impl Snapshot {
             }
             if let Some(rows) = json.get("resources") {
                 if let Ok(resources) = serde_json::from_value::<Vec<Resource>>(rows.clone()) {
+                    self.heartbeat = Some(std::time::Instant::now());
                     self.resources = resources;
                     self.pending = None;
                     self.native_resources = true;
@@ -162,6 +207,8 @@ impl Snapshot {
         if ROSTER.is_match(&body) {
             self.native_players = false;
             if let Some(players) = roster(&body) {
+                self.heartbeat = Some(std::time::Instant::now());
+                self.polled = true;
                 self.players = players;
             } else {
                 self.players.clear();
@@ -174,6 +221,7 @@ impl Snapshot {
             .and_then(|(v, _)| v.parse::<usize>().ok())
         {
             self.native_resources = false;
+            self.heartbeat = Some(std::time::Instant::now());
             self.pending = Some((n, vec![]));
             if n == 0 {
                 self.resources.clear();
@@ -252,6 +300,21 @@ mod tests {
         s.ingest("12:00:01 0 players: ");
         assert!(!s.native_players);
         assert!(s.players.is_empty());
+    }
+    #[test]
+    fn invites_follow_reach() {
+        let mut s = Snapshot::default();
+        s.ingest(&format!(
+            "12:00:00 sixm-server on localhost (UDP/QUIC); certificate sha256 {}",
+            "0".repeat(64)
+        ));
+        assert!(!s.polled && s.invite.is_none());
+        s.ingest("12:00:01 who can join: friends (private: not on the public server list)");
+        assert_eq!(s.invite.as_deref(), Some("sixm-0000-0000-0000"));
+        s.ingest("12:00:02 who can join: everyone, at your `public` address.");
+        assert!(s.invite.is_none());
+        s.ingest("12:00:03 0 players: ");
+        assert!(s.polled);
     }
     #[test]
     fn disconnect_invalidates_target() {

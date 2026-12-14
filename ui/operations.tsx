@@ -1,8 +1,9 @@
+import { t } from "./language";
 import { useState } from "react";
 import { CalendarClock, History, Clock3 } from "lucide-react";
 import { duration, type Panel } from "./model";
 
-export function Operations({ s, send }: Panel) {
+export function Operations({ s, send, ask }: Panel) {
 	const [time, edit] = useState(s.daily ?? "04:00");
 	const [query, filter] = useState("");
 	const results = s.audit.filter(([, , actor, action, result]) =>
@@ -16,38 +17,76 @@ export function Operations({ s, send }: Panel) {
 			<section className="card list">
 				<h2>
 					<CalendarClock />
-					Daily restart{" "}
+					{t("Daily restart")}{" "}
 					<small className={s.daily ? "good" : ""}>
-						{s.daily ? "Enabled" : "Disabled"}
+						{s.daily ? t("Enabled") : t("Disabled")}
 					</small>
 				</h2>
 				<p>
-					Players get a chat warning up to 60 seconds before restart. Missed
-					runs are skipped. The server stays on its current build.
+					Enter up to 12 UTC times separated by commas. Warnings begin 30
+					minutes ahead. Missed runs are skipped. The server stays on its
+					current build.
 				</p>
+				<label className="check">
+					<input
+						type="checkbox"
+						checked={s.watchdog}
+						onChange={(e) => send("watchdog", e.target.checked ? "on" : "off")}
+					/>
+					Restart after 90 seconds without a valid status reply (up to three
+					retries)
+				</label>
+				<label className="check">
+					<input
+						type="checkbox"
+						checked={s.cleanup}
+						onChange={async (e) => {
+							const enable = e.target.checked;
+							if (
+								enable &&
+								(await ask({
+									title: "Remove inactive profiles?",
+									description:
+										"While stopped, delete profiles and sessions after 180 inactive days. Notes and warnings protect profiles. A verified local database copy is kept before each cleanup.",
+									action: "Enable cleanup",
+									danger: true,
+								})) === null
+							)
+								return;
+							await send("cleanup", enable ? "on" : "off");
+						}}
+					/>
+					Clean inactive profiles after 180 days while offline
+				</label>
 				<form
 					className="schedule"
 					onSubmit={async (e) => {
 						e.preventDefault();
-						await send("schedule", time);
+						await send(
+							"schedule",
+							time
+								.split(",")
+								.map((t) => t.trim())
+								.join(","),
+						);
 					}}
 				>
 					<label>
-						Time (UTC){" "}
+						{t("Time (UTC)")}{" "}
 						<input
 							aria-label="Daily restart time UTC"
-							type="time"
+							placeholder="04:00,16:30"
 							required
 							value={time}
 							onChange={(e) => edit(e.target.value)}
 						/>
 					</label>
 					<button className="primary" type="submit" disabled={s.daily === time}>
-						{s.daily ? "Save time" : "Enable daily restart"}
+						{s.daily ? t("Save time") : t("Enable daily restart")}
 					</button>
 					{s.daily && (
 						<button type="button" onClick={() => send("schedule", "")}>
-							Disable
+							{t("Disable")}
 						</button>
 					)}
 				</form>
@@ -62,7 +101,8 @@ export function Operations({ s, send }: Panel) {
 			<section className="card list">
 				<h2>
 					<History />
-					Activity log <small>Latest 100 events</small>
+					{t("Activity log")}
+					<small>{t("Latest 100 events")}</small>
 				</h2>
 				<input
 					aria-label="Filter activity"
@@ -74,7 +114,7 @@ export function Operations({ s, send }: Panel) {
 					Accepted means the panel accepted the request. Check the console for
 					the server response.
 				</p>
-				{results.length === 0 && <p>No events to show.</p>}
+				{results.length === 0 && <p>{t("No events to show.")}</p>}
 				{results.map(([id, at, name, action, result]) => (
 					<div className="event" key={id}>
 						<time>{new Date(at * 1000).toLocaleString()}</time>

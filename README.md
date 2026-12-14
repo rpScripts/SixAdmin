@@ -2,6 +2,10 @@
 
 Local, single-operator dashboard for [SixM](https://github.com/traidy2222/sixm). Start a server, see who is online, act on a report and restart a resource from the same browser window. Independent community project. Early preview, tested against SixM build 191.
 
+[Build from source](#build) · [Run locally](#run) · [Test coverage](docs/verification.md) · [Report an issue](https://github.com/rpScripts/SixAdmin/issues)
+
+![Live SixAdmin overview with process metrics, player activity and a streaming console](docs/overview.png)
+
 ## What works
 
 - **Overview** — process CPU, resident memory, uptime, player count and a rolling five-minute chart. CPU is per core and can exceed 100%.
@@ -11,7 +15,22 @@ Local, single-operator dashboard for [SixM](https://github.com/traidy2222/sixm).
 - **Moderation** — announcements, ban lists, unban by record number, whitelist controls, invitations and recent refusals. Enabling the whitelist invites everyone currently connected.
 - **Resources** — find, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
 
-![Resource management on a local SixM test server](docs/resources.png)
+## Screenshots
+
+Captured on a local SixM server with disposable headless clients. Select a screenshot to see it at full resolution.
+
+| Live console | Connected players |
+| --- | --- |
+| [![Live output and console controls](docs/console.png)](docs/console.png) | [![Player list and moderation actions](docs/players.png)](docs/players.png) |
+| **Moderation** | **Resources** |
+| [![Announcements, bans and invitations](docs/moderation.png)](docs/moderation.png) | [![Resource status, memory and controls](docs/resources.png)](docs/resources.png) |
+
+<details>
+<summary>Mobile layout at 390 px</summary>
+
+<img src="docs/mobile.png" alt="SixAdmin in a narrow browser window" width="320">
+
+</details>
 
 ## Build
 
@@ -83,4 +102,8 @@ The test copies the supplied executable into a disposable directory, creates a f
 
 The next milestones are typed upstream management events, named operators and audit history, recurring jobs, backup and restore, and interactive Windows and Linux validation. See [verification notes](docs/verification.md) for tested scope.
 
-GPL-3.0-only. SixM is distributed separately.
+## Contributing
+
+Try a disposable server first. In a bug report, include your OS, SixM build, SixAdmin revision, steps to reproduce and the result you expected. Redact logs, addresses and player identifiers. Never attach server keys, operator credentials, databases or an entire server directory.
+
+GPL-3.0-only. SixM is distributed separately. See [frontend notices](docs/frontend-notices.txt) for bundled UI dependencies.

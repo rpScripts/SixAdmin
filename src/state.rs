@@ -1,0 +1,224 @@
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::{collections::VecDeque, sync::LazyLock};
+#[derive(Deserialize)]
+pub struct Action {
+    pub kind: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub key: String,
+}
+#[derive(Default, Serialize)]
+pub struct Snapshot {
+    pub status: &'static str,
+    pub name: String,
+    pub slots: Option<i64>,
+    pub address: String,
+    pub cpu: f32,
+    pub memory: u64,
+    pub uptime: u64,
+    pub logs: VecDeque<(u64, String)>,
+    pub players: Vec<Player>,
+    pub resources: Vec<Resource>,
+    pub activity: VecDeque<(u64, usize)>,
+    pub history: Vec<Profile>,
+    pub restart: Option<u64>,
+    #[serde(skip)]
+    pub pending: Option<(usize, Vec<Resource>)>,
+    #[serde(skip)]
+    pub seq: u64,
+}
+#[derive(Serialize, Debug)]
+pub struct Profile {
+    pub key: String,
+    pub name: String,
+    pub seconds: i64,
+    pub last: i64,
+    pub note: String,
+}
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Player {
+    pub id: u32,
+    pub name: String,
+    pub key: String,
+}
+#[derive(Serialize, Debug)]
+pub struct Resource {
+    pub name: String,
+    pub version: String,
+    pub running: bool,
+    pub kib: Option<u64>,
+}
+static ROSTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+) players: ?(.*)$").unwrap());
+static PLAYER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^#(\d+) (.+) \(([a-fA-F0-9]{8})\)$").unwrap());
+static RESOURCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^  ([\w.-]+)(?: ([^:]*))?: (running|stopped)(?:, sent to players)?,? ?(?:(\d+) KiB)?",
+    )
+    .unwrap()
+});
+static STAMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d\d:\d\d:\d\d ").unwrap());
+static PRIVATE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)[0-9a-f]{32,}|sixm://\S+").unwrap());
+
+fn roster(line: &str) -> Option<Vec<Player>> {
+    let cap = ROSTER.captures(line)?;
+    let count: usize = cap[1].parse().ok()?;
+    let mut list = Vec::new();
+    if !cap[2].is_empty() {
+        for part in cap[2].split("), #") {
+            let clean = format!("#{})", part.trim_start_matches('#').trim_end_matches(')'));
+            let p = PLAYER.captures(&clean)?;
+            list.push(Player {
+                id: p[1].parse().ok()?,
+                name: p[2].into(),
+                key: p[3].into(),
+            });
+        }
+    }
+    (list.len() == count).then_some(list)
+}
+impl Snapshot {
+    pub fn log(&mut self, line: &str) {
+        self.seq += 1;
+        if self.logs.len() >= 200 {
+            self.logs.pop_front();
+        }
+        self.logs.push_back((
+            self.seq,
+            PRIVATE
+                .replace_all(line, "[redacted]")
+                .chars()
+                .take(640)
+                .collect(),
+        ));
+    }
+    pub fn ingest(&mut self, line: &str) {
+        let body = STAMP.replace(line, "");
+        if let Some((addr, _)) = body
+            .strip_prefix("sixm-server on ")
+            .and_then(|s| s.split_once(" (UDP/QUIC)"))
+        {
+            self.address = addr.into();
+            if self.status == "Starting" {
+                self.status = "Running"
+            }
+        }
+        if ROSTER.is_match(&body) {
+            if let Some(players) = roster(&body) {
+                self.players = players;
+            } else {
+                self.players.clear();
+                self.log("Could not read the SixM roster.")
+            }
+            return;
+        }
+        if let Some(n) = body
+            .split_once(" resources in ")
+            .and_then(|(v, _)| v.parse::<usize>().ok())
+        {
+            self.pending = Some((n, vec![]));
+            if n == 0 {
+                self.resources.clear();
+                self.pending = None
+            }
+            return;
+        }
+        if let Some((n, rows)) = &mut self.pending
+            && let Some(c) = RESOURCE.captures(line)
+        {
+            rows.push(Resource {
+                name: c[1].into(),
+                version: c.get(2).map_or("", |x| x.as_str()).into(),
+                running: &c[3] == "running",
+                kib: c.get(4).and_then(|v| v.as_str().parse().ok()),
+            });
+            if rows.len() == *n {
+                self.resources = std::mem::take(rows);
+                self.pending = None
+            }
+            return;
+        }
+        self.log(line);
+    }
+    pub fn validate(&self, line: &str) -> bool {
+        if line.chars().any(char::is_control) || line.len() > 512 {
+            return false;
+        }
+        let parts: Vec<_> = line.split_whitespace().collect();
+        let number = |s: &str| s.parse::<u32>().is_ok_and(|n| n > 0);
+        let online = |s: &str| {
+            s.strip_prefix('#')
+                .is_some_and(|id| self.players.iter().any(|p| p.id.to_string() == id))
+        };
+        match parts.as_slice() {
+            [
+                "help" | "rules" | "world" | "who" | "check" | "refresh" | "admin" | "bans"
+                | "whitelist",
+            ] => true,
+            ["start" | "stop" | "restart" | "ensure", name] => {
+                self.resources.iter().any(|r| r.name == *name)
+                    && !matches!(*name, "now" | "cancel")
+                    && !name
+                        .trim_end_matches('m')
+                        .chars()
+                        .all(|c| c.is_ascii_digit())
+            }
+            ["kick" | "ban", id, reason @ ..] => {
+                online(id) && reason.join(" ").chars().count() <= 160
+            }
+            ["announce" | "say", _, ..] => line
+                .split_once(' ')
+                .is_some_and(|(_, v)| v.chars().count() <= 160),
+            ["unban" | "bans", id] => number(id),
+            ["whitelist", "on" | "off" | "refused"] => true,
+            ["whitelist", n] | ["whitelist", "remove", n] => number(n),
+            ["whitelist", "add", id] => online(id),
+            _ => false,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parse_players() {
+        let p = roster("2 players: #1 Nova, II (12ab34cd), #9 Max (abcdef01)").unwrap();
+        assert_eq!(p[0].name, "Nova, II");
+        assert_eq!(p[1].id, 9);
+        assert!(roster("0 players: ").unwrap().is_empty());
+        assert!(roster("2 players: #1 fake (ffffffff)").is_none());
+    }
+    #[test]
+    fn resources() {
+        let mut s = Snapshot::default();
+        s.ingest("12:30:45 2 resources in resources");
+        s.ingest("  waypoint : running, sent to players, 733 KiB (test)");
+        assert!(s.resources.is_empty());
+        s.ingest("  chat: stopped");
+        assert_eq!(s.resources[0].kib, Some(733));
+        assert!(!s.resources[1].running);
+        assert!(s.validate("start chat"));
+        assert!(!s.validate("restart now"));
+    }
+    #[test]
+    fn commands() {
+        let mut s = Snapshot::default();
+        s.ingest("12:00:00 1 players: #1 Nova (abcd1234)");
+        for line in [
+            "restart",
+            "db restore x",
+            "announce hi\nwho everyone",
+            "ban #9",
+            "who everyone",
+            "admin add #1",
+            "stop unknown",
+        ] {
+            assert!(!s.validate(line))
+        }
+        assert!(s.validate("kick #1 test"));
+        assert!(s.validate("whitelist add #1"));
+    }
+}

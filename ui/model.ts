@@ -1,0 +1,54 @@
+export type Player = { name: string; id: number; key: string };
+export type Snapshot = {
+	name: string;
+	status: string;
+	slots: number | null;
+	address: string;
+	memory: number;
+	cpu: number;
+	uptime: number;
+	restart: number | null;
+	players: Player[];
+	history: {
+		name: string;
+		key: string;
+		last: number;
+		seconds: number;
+		note: string;
+	}[];
+	resources: {
+		name: string;
+		version: string;
+		running: boolean;
+		kib: number | null;
+	}[];
+	logs: [number, string][];
+	activity: [number, number][];
+};
+export type Send = (
+	kind: string,
+	value?: string,
+	key?: string,
+) => Promise<boolean>;
+export type Panel = { s: Snapshot; send: Send };
+export const duration = (n: number) =>
+	n < 60
+		? `${Math.floor(n)}s`
+		: n < 3600
+			? `${Math.floor(n / 60)}m ${n % 60}s`
+			: `${Math.floor(n / 3600)}h ${Math.floor(n / 60) % 60}m`;
+export async function post(url: string, data: unknown) {
+	const r = await fetch(url, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", "X-SixAdmin": "1" },
+		body: JSON.stringify(data),
+	});
+	if (!r.ok)
+		throw Error(
+			r.status === 401
+				? "Check your password or sign in again."
+				: r.status === 429
+					? "Wait one second before retrying."
+					: (await r.text()) || "Service unavailable.",
+		);
+}

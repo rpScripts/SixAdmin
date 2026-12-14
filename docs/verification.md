@@ -1,0 +1,15 @@
+# Preview verification
+
+The first end-to-end pass used Apple Silicon macOS, the release build of SixAdmin and the upstream SixM build 191 server at commit 28f5469c54c106a61714d628d678f08ec5fd928b. The stock headless bot connected over local UDP. The screenshots use disposable test clients and the default resource set.
+
+| Area | Observed |
+| --- | --- |
+| Browser | Sign in, live updates, process metrics, player activity, console filter and pause, notes, resource controls and moderation. Checked desktop at 1440 × 900 and all five tabs at 390 × 844. |
+| Server | Start, stop, delayed and immediate restart, cancellation, recovery after the child was killed. |
+| Moderation | Announcement, invitation add/remove, whitelist on/off, kick, ban, rejected reconnect, unban and successful rejoin with the same test key. |
+| Resources | 18 discovered. Stopped, started and restarted the stock bug resource. |
+| Access | Anonymous events and incorrect password rejected, foreign origin rejected, multiline and unsupported commands rejected, logout invalidates access. |
+
+Run the reproducible integration suite in [tests/live.py](../tests/live.py) after changing the parser or supervisor. CI compiles and checks the panel separately. A successful build alone does not establish interactive support on another OS.
+
+Still untested with a graphical game client, remote players, long-running production load and native Windows or Linux process control. No endorsement by the SixM or txAdmin teams is implied.

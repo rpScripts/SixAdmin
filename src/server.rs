@@ -1,0 +1,411 @@
+use crate::{Job, state::*};
+use rusqlite::{Connection, params};
+use std::{
+    io,
+    path::PathBuf,
+    process::Stdio,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use sysinfo::{Pid, ProcessesToUpdate, System};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
+    process::{Child, Command},
+    sync::{mpsc, watch},
+};
+
+pub struct Manager {
+    exe: PathBuf,
+    db: Connection,
+    s: Snapshot,
+    child: Option<Child>,
+    sys: System,
+    lines: mpsc::Receiver<String>,
+    started: Instant,
+    stop_at: Option<Instant>,
+    relaunch: bool,
+    failures: u8,
+    retry: Option<Instant>,
+    last_sample: u64,
+}
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn pipe(stream: impl AsyncRead + Unpin + Send + 'static, tx: mpsc::Sender<String>) {
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stream).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if tx.send(line).await.is_err() {
+                break;
+            }
+        }
+    });
+}
+impl Manager {
+    pub fn new(exe: PathBuf) -> rusqlite::Result<Self> {
+        let db = Connection::open(exe.parent().unwrap().join("sixadmin.sqlite3"))?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS profiles (key TEXT PRIMARY KEY, name TEXT NOT NULL, seconds INTEGER NOT NULL, last INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')")?;
+        let mut m = Self {
+            exe,
+            db,
+            s: Snapshot {
+                status: "Stopped",
+                ..Default::default()
+            },
+            child: None,
+            sys: System::new(),
+            lines: mpsc::channel(1).1,
+            started: Instant::now(),
+            stop_at: None,
+            relaunch: false,
+            failures: 0,
+            retry: None,
+            last_sample: 0,
+        };
+        m.settings();
+        m.history()?;
+        Ok(m)
+    }
+    fn settings(&mut self) {
+        let file = self.exe.parent().unwrap().join("server.toml");
+        let cfg = std::fs::read_to_string(file)
+            .unwrap_or_default()
+            .parse::<toml::Table>()
+            .unwrap_or_default();
+        self.s.name = cfg
+            .get("list")
+            .and_then(|v| v.get("name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("SixM Server")
+            .into();
+        self.s.slots = cfg.get("max_players").and_then(|v| v.as_integer());
+    }
+    fn history(&mut self) -> rusqlite::Result<()> {
+        self.s.history = self
+            .db
+            .prepare(
+                "SELECT key,name,seconds,last,note FROM profiles ORDER BY last DESC LIMIT 200",
+            )?
+            .query_map([], |r| {
+                Ok(Profile {
+                    key: r.get(0)?,
+                    name: r.get(1)?,
+                    seconds: r.get(2)?,
+                    last: r.get(3)?,
+                    note: r.get(4)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(())
+    }
+    fn sample(&mut self, t: u64) -> rusqlite::Result<()> {
+        let elapsed = t.saturating_sub(self.last_sample).min(2);
+        self.last_sample = t;
+        self.s.activity.push_back((t, self.s.players.len()));
+        while self.s.activity.front().is_some_and(|(at, _)| at + 300 < t) {
+            self.s.activity.pop_front();
+        }
+        if self.s.players.is_empty() {
+            return Ok(());
+        }
+        let tx = self.db.transaction()?;
+        for p in &self.s.players {
+            tx.execute("INSERT INTO profiles(key,name,seconds,last) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET name=excluded.name,seconds=seconds+excluded.seconds,last=excluded.last",params![p.key,p.name,elapsed as i64,t as i64])?;
+        }
+        tx.commit()?;
+        self.history()
+    }
+    fn start(&mut self) -> io::Result<()> {
+        self.settings();
+        self.retry = None;
+        let mut cmd = Command::new(&self.exe);
+        cmd.current_dir(self.exe.parent().unwrap())
+            .env_remove("SIXADMIN_PASSWORD")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
+        #[cfg(windows)]
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE);
+        let mut child = cmd.spawn()?;
+        let (tx, rx) = mpsc::channel(512);
+        pipe(child.stdout.take().unwrap(), tx.clone());
+        pipe(child.stderr.take().unwrap(), tx);
+        self.lines = rx;
+        self.started = Instant::now();
+        self.child = Some(child);
+        self.s.status = "Starting";
+        self.s.log("Starting SixM…");
+        Ok(())
+    }
+    fn stop(&mut self, restart: bool) -> io::Result<()> {
+        let pid = self
+            .child
+            .as_ref()
+            .and_then(Child::id)
+            .ok_or_else(|| io::Error::other("No process"))?;
+        signal(pid)?;
+        self.relaunch = restart;
+        self.stop_at = Some(Instant::now());
+        self.s.restart = None;
+        self.s.status = "Stopping";
+        self.s.log("Waiting for SixM to shut down…");
+        Ok(())
+    }
+    async fn write(&mut self, line: &str) -> io::Result<()> {
+        let input = self
+            .child
+            .as_mut()
+            .and_then(|c| c.stdin.as_mut())
+            .ok_or_else(|| io::Error::other("No console"))?;
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            input.write_all(format!("{line}\n").as_bytes()),
+        )
+        .await??;
+        Ok(())
+    }
+    async fn action(&mut self, a: Action) -> Result<(), String> {
+        let running = self.s.status == "Running";
+        match a.kind.as_str() {
+            "start" if self.child.is_none() => {
+                self.failures = 0;
+                self.start().map_err(|e| e.to_string())?
+            }
+            "stop" if self.retry.is_some() => {
+                self.retry = None;
+                self.s.status = "Stopped";
+            }
+            "stop" if self.stop_at.is_none() => self.stop(false).map_err(|e| e.to_string())?,
+            "restart" if running => {
+                let delay = a
+                    .value
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| *n <= 86400)
+                    .ok_or("Invalid delay")?;
+                if delay == 0 {
+                    self.stop(true).map_err(|e| e.to_string())?
+                } else {
+                    self.write(&format!("say Server restart in {delay} seconds"))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    self.s.restart = Some(now() + delay)
+                }
+            }
+            "cancel" if self.s.restart.take().is_some() => {
+                self.write("say Server restart cancelled")
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            "note" if a.value.chars().count() <= 500 => {
+                if self
+                    .db
+                    .execute(
+                        "UPDATE profiles SET note=? WHERE key=?",
+                        params![a.value, a.key],
+                    )
+                    .map_err(|e| e.to_string())?
+                    != 1
+                {
+                    return Err("Unknown profile".into());
+                }
+                self.history().map_err(|e| e.to_string())?;
+            }
+            "command" if running => {
+                let line = a.value.trim();
+                if line == "players" || line == "resources" {
+                    let result = if line == "players" {
+                        self.s
+                            .players
+                            .iter()
+                            .map(|p| format!("#{} {}", p.id, p.name))
+                            .collect::<Vec<_>>()
+                    } else {
+                        self.s
+                            .resources
+                            .iter()
+                            .map(|r| {
+                                format!(
+                                    "{} {}",
+                                    r.name,
+                                    if r.running { "running" } else { "stopped" }
+                                )
+                            })
+                            .collect()
+                    };
+                    self.s.log(&format!("> {line}"));
+                    self.s
+                        .log(&format!("{} {line}: {}", result.len(), result.join(", ")));
+                    return Ok(());
+                }
+                if !self.s.validate(line) {
+                    return Err("Unsupported command or stale target. Use help to check server commands and see the panel allowlist in the README.".into());
+                }
+                if let ["kick" | "ban", id, ..] | ["whitelist", "add", id] =
+                    line.split_whitespace().collect::<Vec<_>>().as_slice()
+                    && !self
+                        .s
+                        .players
+                        .iter()
+                        .any(|p| format!("#{}", p.id) == *id && p.key == a.key)
+                {
+                    return Err("Select the current player from Players.".into());
+                }
+                self.write(line).await.map_err(|e| e.to_string())?;
+                self.s.log(&format!("> {line}"));
+                if matches!(
+                    line.split_whitespace().next(),
+                    Some("stop" | "start" | "restart" | "ensure" | "refresh")
+                ) {
+                    self.write("resources").await.map_err(|e| e.to_string())?
+                }
+            }
+            _ => return Err("Action unavailable in current state".into()),
+        }
+        Ok(())
+    }
+    fn exited(&mut self, success: bool) {
+        while let Ok(line) = self.lines.try_recv() {
+            self.s.ingest(&line)
+        }
+        self.child = None;
+        let expected = self.stop_at.take().is_some();
+        self.s.status = "Stopped";
+        self.s.cpu = 0.;
+        self.s.memory = 0;
+        self.s.uptime = 0;
+        self.s.activity.clear();
+        self.s.address.clear();
+        self.s.players.clear();
+        self.s.resources.clear();
+        self.s.pending = None;
+        self.s.restart = None;
+        self.s.log("SixM exited.");
+        if self.relaunch {
+            self.relaunch = false;
+            self.retry = Some(Instant::now())
+        } else if !expected && !success {
+            self.failures += 1;
+            if self.failures <= 3 {
+                self.retry = Some(Instant::now() + Duration::from_secs(5));
+                self.s.log("Unexpected exit. Retrying in 5s.")
+            } else {
+                self.s.status = "Failed";
+                self.s.log("Recovery paused after three retries.")
+            }
+        }
+        if self.retry.is_some() {
+            self.s.status = "Restarting"
+        }
+    }
+    async fn tick(&mut self) -> io::Result<()> {
+        if self.retry.is_some_and(|at| Instant::now() >= at) {
+            self.s.status = "Stopped";
+            self.start()?
+        }
+        let Some(child) = self.child.as_mut() else {
+            return Ok(());
+        };
+        if let Some(exit) = child.try_wait()? {
+            self.exited(exit.success());
+            return Ok(());
+        }
+        if let Some(at) = self.stop_at {
+            if at.elapsed().as_secs() > 20 {
+                self.s.log("Shutdown timed out. Forcing exit.");
+                child.kill().await?
+            }
+            return Ok(());
+        }
+        let pid = Pid::from_u32(child.id().unwrap());
+        self.sys
+            .refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        if let Some(p) = self.sys.process(pid) {
+            self.s.cpu = p.cpu_usage();
+            self.s.memory = p.memory()
+        }
+        self.s.uptime = self.started.elapsed().as_secs();
+        if self.s.uptime > 60 {
+            self.failures = 0
+        }
+        if self.s.status == "Running" {
+            if self.s.restart.is_some_and(|at| at <= now()) {
+                return self.stop(true);
+            }
+            if self.s.uptime.is_multiple_of(2) || self.s.players.is_empty() {
+                self.write("players").await?
+            }
+            if self.s.uptime.is_multiple_of(10) || self.s.resources.is_empty() {
+                self.write("resources").await?
+            }
+            if now() >= self.last_sample + 2 {
+                self.sample(now()).map_err(io::Error::other)?
+            }
+        }
+        Ok(())
+    }
+    pub async fn run(mut self, mut rx: mpsc::Receiver<Job>, updates: watch::Sender<String>) {
+        let mut interval = tokio::time::interval(Duration::from_secs(1));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let shutdown = crate::shutdown();
+        tokio::pin!(shutdown);
+        loop {
+            tokio::select! {
+            _=&mut shutdown=>break,
+            Some(line)=self.lines.recv()=>{self.s.ingest(&line);continue}
+            Some((action,reply))=rx.recv()=>{let _=reply.send(self.action(action).await);}
+            _=interval.tick()=>{if let Err(e)=self.tick().await{self.s.log(&e.to_string())}}
+            }
+            updates.send_replace(serde_json::to_string(&self.s).unwrap());
+        }
+        if self.child.is_some() {
+            if self.stop_at.is_none() {
+                let _ = self.stop(false);
+            }
+            if let Some(child) = &mut self.child {
+                let _ = tokio::time::timeout(Duration::from_secs(20), child.wait()).await;
+            }
+        }
+    }
+}
+#[cfg(unix)]
+fn signal(pid: u32) -> io::Result<()> {
+    // Only signal the unreaped child owned by this manager.
+    if unsafe { libc::kill(pid as i32, libc::SIGTERM) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+#[cfg(windows)]
+fn signal(pid: u32) -> io::Result<()> {
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .env_remove("SIXADMIN_PASSWORD")
+        .arg(format!("--interrupt={pid}"))
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other("Could not send Ctrl+C"))
+    }
+}
+#[cfg(windows)]
+pub fn interrupt(pid: u32) -> io::Result<()> {
+    use windows_sys::Win32::System::Console::*;
+    // Use a short-lived helper so the supervisor keeps its own console.
+    unsafe {
+        FreeConsole();
+        if AttachConsole(pid) == 0
+            || SetConsoleCtrlHandler(None, 1) == 0
+            || GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}

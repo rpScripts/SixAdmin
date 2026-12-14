@@ -1,0 +1,12 @@
+/node_modules
+/dist
+/target
+.env*
+.DS_Store
+*.sqlite3*
+/server.toml
+/sixm-server*
+/admins.txt
+/resources
+/bans.json
+/whitelist*.json

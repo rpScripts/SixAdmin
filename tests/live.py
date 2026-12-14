@@ -1,0 +1,176 @@
+"""Isolated integration test with real SixM and its own headless client (Unix)."""
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess as sp
+import sys
+import tempfile
+import time
+from urllib.request import build_opener, HTTPCookieProcessor, Request
+from urllib.error import HTTPError, URLError
+
+URL = "http://127.0.0.1:34120"
+http = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
+def request(path, data=None, status=200, **headers):
+    payload = None if data is None else json.dumps(data).encode()
+    try:
+        res = http.open(Request(URL + path, payload, {
+            "Content-Type": "application/json", "X-SixAdmin": "1", **headers
+        }), timeout=5)
+    except HTTPError as exc:
+        res = exc
+    if res.status != status:
+        raise AssertionError((path, res.status, status))
+    return res
+
+
+def action(kind, value="", key="", status=204):
+    request("/api/action", dict(kind=kind, value=value, key=key), status).close()
+
+
+def command(text, **kwargs):
+    action("command", text, **kwargs)
+
+
+def until(check, timeout=16):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        line = events.readline()
+        if not line:
+            raise RuntimeError("Event stream ended")
+        if line.startswith(b"data: "):
+            state = json.loads(line[6:])
+            if check(state):
+                return state
+    raise TimeoutError(check)
+
+
+def logged(text):
+    return until(lambda s: any(text in line for _, line in s["logs"]))
+
+
+def bot():
+    proc = sp.Popen([server, "bot", "127.0.0.1:39148", "--key", "test.key",
+                     "--name", "River", "--seconds", "90"], cwd=root,
+                    stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    bots.append(proc)
+    return proc
+
+
+def exercise():
+    global events
+    for _ in range(50):
+        if panel.poll() is not None:
+            raise RuntimeError("Could not start SixAdmin")
+        try:
+            request("/").close()
+            break
+        except URLError:
+            time.sleep(.1)
+    request("/api/events", status=401).close()
+    request("/login", "bad", 403, Origin="https://invalid.example").close()
+    request("/login", "bad", 401).close()
+    time.sleep(1.1)
+    request("/login", password).close()
+    events = request("/api/events")
+    until(lambda s: s["status"] == "Stopped")
+    action("start")
+    until(lambda s: s["status"] == "Running" and len(s["resources"]) > 0)
+    action("start", status=400)
+    command("say hello\nwho everyone", status=400)
+    command("db restore file", status=400)
+    command("stop bug")
+    until(lambda s: any(r["name"] == "bug" and not r["running"] for r in s["resources"]))
+    command("start bug")
+    until(lambda s: any(r["name"] == "bug" and r["running"] for r in s["resources"]))
+    command("restart bug")
+    logged("bug 1.0 restarted")
+    print("PASS login, origin, command restrictions, start and resources")
+    action("restart", "60")
+    logged("server: Server restart in 60 seconds")
+    action("cancel")
+    logged("server: Server restart cancelled")
+    first = bot()
+    player = until(lambda s: s["players"] and s["history"])["players"][0]
+    key = player["key"]
+    action("note", "test record", key)
+    until(lambda s: s["history"][0]["note"] == "test record")
+    target = "#" + str(player["id"])
+    command("kick " + target, key="stale", status=400)
+    command("whitelist add " + target, key=key)
+    logged("Added invitation 1")
+    command("whitelist remove 1")
+    logged("Removed invitation 1")
+    command("whitelist on")
+    logged("Whitelist on")
+    command("whitelist off")
+    logged("Whitelist off")
+    command("announce Test")
+    logged("broadcast")
+    command("kick " + target, key=key)
+    until(lambda s: not s["players"])
+    first.wait(timeout=6)
+    second = bot()
+    player = until(lambda s: s["players"])["players"][0]
+    command("ban #" + str(player["id"]) + " test", key=key)
+    logged("ban 1)")
+    second.wait(timeout=6)
+    bot().wait(timeout=6)
+    logged("refused: Banned")
+    command("bans")
+    logged("Ban 1: River")
+    command("unban 1")
+    logged("Removed ban 1")
+    bot()
+    until(lambda s: s["players"])
+    print("PASS notes, whitelist, announcements, kick, ban, refused join and rejoin")
+    action("restart", "2")
+    until(lambda s: s["status"] == "Stopping")
+    until(lambda s: s["status"] == "Running" and s["resources"])
+    action("restart", "0")
+    until(lambda s: s["status"] == "Stopping")
+    until(lambda s: s["status"] == "Running" and s["resources"])
+    child = sp.check_output(["pgrep", "-P", str(panel.pid), "-x", "sixm-server"])
+    os.kill(int(child), signal.SIGKILL)
+    logged("Unexpected exit")
+    until(lambda s: s["status"] == "Running" and s["resources"])
+    action("stop")
+    until(lambda s: s["status"] == "Stopped")
+    request("/api/logout", {}).close()
+    request("/api/events", status=401).close()
+    events.close()
+    print("PASS delayed restart, cancel, restart, crash recovery, stop and logout")
+
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    server = root / "sixm-server"
+    shutil.copy2(sys.argv[1], server)
+    sp.run([server, "init"], cwd=root, check=True, stdout=sp.DEVNULL)
+    config = root / "server.toml"
+    text = config.read_text()
+    for field, value in [("bind", '"127.0.0.1:39148"'), ("who", '"home"'), ("open_port", "false")]:
+        text, changes = re.subn(rf"^{field} = .*", f"{field} = {value}", text, flags=re.M)
+        if changes != 1:
+            raise ValueError(field)
+    config.write_text(text)
+    password = secrets.token_urlsafe(32)
+    bots = []
+    panel = sp.Popen(["target/release/sixadmin", server],
+                     env=dict(os.environ, SIXADMIN_PASSWORD=password))
+    try:
+        exercise()
+    finally:
+        panel.terminate()
+        panel.wait(timeout=25)
+        for client in bots:
+            if client.poll() is None:
+                client.terminate()
+            client.wait(timeout=5)

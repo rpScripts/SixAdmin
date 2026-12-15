@@ -167,6 +167,8 @@ impl Session {
             }
         }
         if self.role == Role::Viewer {
+            s.as_object_mut().unwrap().remove("reports");
+            s.as_object_mut().unwrap().remove("positions");
             s["online"] = serde_json::json!(s["players"].as_array().map_or(0, Vec::len));
             s["players"] = serde_json::json!([]);
         }
@@ -193,7 +195,7 @@ impl Role {
             Self::Viewer => false,
             Self::Bridge => a.kind == "discord_invite" || scope(a) == Some("invite"),
             Self::Moderator => {
-                matches!(a.kind.as_str(), "warn" | "message")
+                matches!(a.kind.as_str(), "warn" | "message" | "report")
                     || a.kind == "command"
                         && matches!(
                             a.value.split_whitespace().next(),

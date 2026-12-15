@@ -3,9 +3,14 @@ import { Profiles } from "./archive";
 import { useState } from "react";
 import { duration, type Panel, type Player } from "./model";
 import { Console } from "./dashboard";
-export function Players({ s, send, ask }: Panel) {
+export function PlayerActions({
+	s,
+	send,
+	ask,
+	player: p,
+}: Panel & { player: Player }) {
 	const notices = s.resources.some((r) => r.name === "sixadmin" && r.running);
-	async function extra(p: Player, kind: string, label: string) {
+	async function extra(kind: string, label: string) {
 		const notice = kind === "warn" || kind === "message";
 		const value = await ask({
 			title: `${t(label)} · #${p.id} ${p.name}`,
@@ -21,7 +26,7 @@ export function Players({ s, send, ask }: Panel) {
 		});
 		if (value !== null) await send(kind, value, `${p.id}:${p.key}`);
 	}
-	async function moderate(p: Player, verb: string) {
+	async function moderate(verb: string) {
 		const invite = verb === "whitelist add";
 		const reason = await ask({
 			title: `${p.name} · #${p.id}`,
@@ -42,6 +47,43 @@ export function Players({ s, send, ask }: Panel) {
 			void send("command", `${verb} #${p.id} ${reason}`, p.key);
 	}
 	return (
+		<div className="actions">
+			{[
+				...(notices
+					? [
+							["warn", "Warn"],
+							["message", "Message"],
+						]
+					: []),
+				...(s.role === "operator"
+					? [
+							["admin_add", "Grant admin"],
+							["admin_remove", "Revoke admin"],
+						]
+					: []),
+			].map(([kind, label]) => (
+				<button type="button" key={kind} onClick={() => extra(kind, label)}>
+					{t(label)}
+				</button>
+			))}
+			{(s.role === "operator" || s.scopes?.includes("invite")
+				? ["whitelist add", "kick", "ban"]
+				: ["kick", "ban"]
+			).map((v) => (
+				<button
+					type="button"
+					className={v === "ban" ? "danger" : ""}
+					key={v}
+					onClick={() => moderate(v)}
+				>
+					{v === "whitelist add" ? "Invite" : v === "kick" ? "Kick" : "Ban"}
+				</button>
+			))}
+		</div>
+	);
+}
+export function Players({ s, send, ask }: Panel) {
+	return (
 		<>
 			<section className="card list">
 				<h2>Online · {s.players.length}</h2>
@@ -56,47 +98,7 @@ export function Players({ s, send, ask }: Panel) {
 								{p.key} · {duration(s.durations?.[p.id] ?? 0)}
 							</small>
 						</div>
-						<div className="actions">
-							{[
-								...(notices
-									? [
-											["warn", "Warn"],
-											["message", "Message"],
-										]
-									: []),
-								...(s.role === "operator"
-									? [
-											["admin_add", "Grant admin"],
-											["admin_remove", "Revoke admin"],
-										]
-									: []),
-							].map(([kind, label]) => (
-								<button
-									type="button"
-									key={kind}
-									onClick={() => extra(p, kind, label)}
-								>
-									{t(label)}
-								</button>
-							))}
-							{(s.role === "operator" || s.scopes?.includes("invite")
-								? ["whitelist add", "kick", "ban"]
-								: ["kick", "ban"]
-							).map((v) => (
-								<button
-									type="button"
-									className={v === "ban" ? "danger" : ""}
-									key={v}
-									onClick={() => moderate(p, v)}
-								>
-									{v === "whitelist add"
-										? "Invite"
-										: v === "kick"
-											? "Kick"
-											: "Ban"}
-								</button>
-							))}
-						</div>
+						<PlayerActions player={p} s={s} send={send} ask={ask} />
 					</div>
 				))}
 			</section>

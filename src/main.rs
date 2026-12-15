@@ -5,6 +5,7 @@ mod claim;
 mod community;
 mod companion;
 mod extensions;
+mod field;
 mod settings;
 mod setup;
 mod sixm;

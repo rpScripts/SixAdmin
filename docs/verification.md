@@ -35,3 +35,9 @@ The installer suite also exercises the offline settings editor, rollback, commun
 A local Chromium pass exercised the sign-in language switch, live weather changes and resulting SixM output, permission changes, updating, saving an offline configuration and starting with the new name. All eleven operator sections and the public status page fit at 390 CSS pixels. The Mac update check returned to build 191 because no compatible binary was available. The home recipe and Compose health route were also exercised in a Linux ARM64 test environment.
 
 Run the optional worker tests with `python -m unittest integrations.test_bridge` after installing its requirements. Those tests use mocked interactions and destinations. They do not prove delivery to a live Discord guild or external webhook. Interactive F3 operation, a replacement with a newer signed build and long-term chart accuracy require separate validation.
+
+## 0.4 preview
+
+The native suite runs against Build 192 at `8ec6718187820710f8e29fbfbd236937ed0bab04`. On Apple Silicon a walking bot submitted a report, died and respawned. The test checked the streamed position, report assignment, notes, closure and reopening, role filters, player timeline, saved admin tag and database isolation. The server accepted the configuration. Tests use the locally compiled release source and headless clients.
+
+In Chromium with two local bots, an operator previewed and saved a Staff tag, started the server, selected a player on the zone grid, opened the player timeline and assigned, annotated and closed a report. Stopping the autostart resource `bug` changed health from 20/20 to 19/20 and identified the stopped resource. The new views fit at 390 CSS pixels. In-game rendering of nameplates and chat, interactive gameplay and high player counts remain unverified.

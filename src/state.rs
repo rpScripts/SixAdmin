@@ -11,6 +11,8 @@ pub struct Action {
 }
 #[derive(Default, Serialize)]
 pub struct Snapshot {
+    pub positions: Vec<crate::field::Position>,
+    pub reports: Vec<crate::field::Report>,
     pub build: Option<u64>,
     pub release: crate::extensions::Release,
     pub plan: crate::extensions::Plan,

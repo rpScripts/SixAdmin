@@ -1,0 +1,95 @@
+.field-list small,
+.field-report small {
+	margin-top: 4px;
+}
+.field-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
+	gap: 20px;
+	align-items: start;
+}
+.field-map {
+	aspect-ratio: 1;
+	position: relative;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background-color: #090a0b;
+	background-image:
+		linear-gradient(to right, var(--line) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+	background-size: 10% 10%;
+}
+.field-map small {
+	position: absolute;
+	left: 8px;
+	top: 6px;
+	font-size: 11px;
+}
+.field-map small + small {
+	inset: auto 8px 6px auto;
+}
+.field-pin {
+	position: absolute;
+	transform: translate(-50%, -50%);
+	min-width: 28px;
+	height: 28px;
+	border-radius: 20px;
+	font-size: 12px;
+	padding: 0 5px;
+	border-color: var(--accent);
+}
+.field-pin:focus-visible,
+.field-pin:hover {
+	z-index: 2;
+}
+.field-pin[aria-pressed="true"],
+.field-list button[aria-pressed="true"] {
+	background: var(--accent);
+	color: #090a0b;
+	z-index: 1;
+}
+.field-list button[aria-pressed="true"] small {
+	color: inherit;
+}
+.field-info,
+.field-list,
+.field-report {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	overflow-wrap: anywhere;
+}
+.field-list {
+	max-height: 50dvh;
+	overflow: auto;
+	padding: 5px;
+	gap: 6px;
+}
+.field-list button {
+	display: block;
+	white-space: normal;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.field-report {
+	border-top: 1px solid var(--line);
+	padding: 18px 0 4px;
+	line-height: 1.45;
+}
+.field-report summary {
+	cursor: pointer;
+	color: var(--accent);
+}
+.field-report .record {
+	margin-top: 12px;
+}
+.field-event {
+	border-top: none;
+	border-left: 2px solid var(--accent);
+	padding: 6px 12px;
+}
+@media (max-width: 970px) {
+	.field-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

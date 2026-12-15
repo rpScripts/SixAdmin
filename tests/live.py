@@ -60,9 +60,9 @@ def logged(text):
     return until(lambda s: any(text in line for _, line in s["logs"]))
 
 
-def bot():
+def bot(*args):
     proc = sp.Popen([server, "bot", "127.0.0.1:39148", "--key", "test.key",
-                     "--name", "River", "--seconds", "90"], cwd=root,
+                     "--name", "River", "--seconds", "90", *args], cwd=root,
                     stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     bots.append(proc)
     return proc
@@ -90,6 +90,8 @@ def exercise():
     settings=until(lambda s:s["settings"])["settings"]
     settings["name"]="Preview"
     settings["world"]["people"]=0.75
+    if "--native" in sys.argv:
+        settings["admin_tag"].update(text="Staff",color="#1188ee",bold=True)
     action("settings",json.dumps(settings))
     until(lambda s:s["unconfirmed"] and s["name"]=="Preview")
     action("settings",json.dumps(settings),status=400)
@@ -136,7 +138,7 @@ def exercise():
     until(lambda s: s["daily"] == "04:10" and s["next"])
     with closing(sqlite3.connect((root / "sixadmin.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert tables == {"profiles", "visits", "journal", "metrics", "operations", "daily", "preferences"}
+        assert tables == {"profiles", "visits", "journal", "metrics", "operations", "daily", "preferences", "reports", "report_events"}
         assert db.execute("SELECT time FROM daily WHERE id=1").fetchone() == ("04:10",)
     assert resource_db.read_bytes() == original_db
     print("PASS panel schema and schedule isolated from SixM resource database")
@@ -145,6 +147,7 @@ def exercise():
     action("start")
     until(lambda s: s["status"] == "Running" and len(s["resources"]) > 0)
     snapshot = until(lambda s: s["resources"] and s["uptime"] >= 2)
+    assert snapshot["settings"]["admin_tag"] == settings["admin_tag"]
     assert snapshot["fingerprint"] and not snapshot["invite"] and not snapshot["unconfirmed"]
     assert any(r["name"]=="sixadmin" and r["running"] for r in snapshot["resources"])
     assert snapshot["build"] and "bug" in snapshot["inventory"]
@@ -208,7 +211,7 @@ def exercise():
     until(lambda s:any("Server restart in 60 seconds" in row[1] for row in s["chat"]))
     action("cancel")
     logged("server: Server restart cancelled")
-    first = bot()
+    first = bot("--walk","--die-every","4","--chat","/report Example","--chat-every","5") if "--native" in sys.argv else bot()
     player = until(lambda s: s["players"] and s["history"])["players"][0]
     key = player["key"]
     identity=str(player["id"])+":"+key
@@ -216,6 +219,24 @@ def exercise():
     logged("SixAdmin notice sent")
     assert json.load(request("/api/archive?kind=warn"))[0][3]==key
     assert json.load(request("/api/archive?kind=sessions&key="+key))
+    if "--native" in sys.argv:
+        def timeline():
+            return {r[2] for r in json.load(request("/api/archive?kind=timeline&key="+key))}
+        field=until(lambda s:s["positions"] and s["reports"] and "respawn" in timeline(),25)
+        assert field["positions"][0]["key"]==key
+        assert {"death","respawn","join","warn","report"} <= timeline()
+        report=field["reports"][0]
+        assert report["text"]=="Example" and report["name"]=="River"
+        rid=str(report["id"])
+        action("report","claim",rid)
+        action("report","claim",rid,400)
+        action("report","note Reviewed",rid)
+        action("report","close",rid)
+        closed=until(lambda s:s["reports"][0]["closed"])
+        assert len(closed["reports"][0]["events"])==3
+        assert not any("[sixadmin] SA4 " in line for _,line in closed["logs"])
+        action("report","reopen",rid)
+        print("PASS Build 192 tag, positions, report lifecycle, deaths and respawns")
     assert json.load(request("/api/archive?kind=24h"))
     public=json.load(request("/api/status"))
     assert not public["durations"] and not public["players"] and not public["invite"] and not public["fingerprint"] and "logs" not in public
@@ -241,6 +262,12 @@ def exercise():
         limited = until(lambda s: s["username"] == name)
         assert not limited["audit"] and not limited["history"] and not limited["address"]
         assert "chat" not in limited and "admins" not in limited and "settings" not in limited and "fingerprint" not in limited and "team" not in limited
+        if name=="watch":
+            assert "positions" not in limited and "reports" not in limited
+            action("report","claim","1",403)
+        elif "--native" in sys.argv:
+            action("report","claim",rid)
+            action("report","close",rid)
         request("/api/archive?kind=warn",status=403).close()
         action("world",json.dumps(settings["world"]),status=204 if name=="staff" else 403)
         action("permissions","[]","staff",403)
@@ -295,6 +322,8 @@ def exercise():
     logged("broadcast")
     command("kick " + target, key=key)
     until(lambda s: not s["players"])
+    if "--native" in sys.argv:
+        assert "kick" in timeline()
     first.wait(timeout=6)
     second = bot()
     player = until(lambda s: s["players"])["players"][0]

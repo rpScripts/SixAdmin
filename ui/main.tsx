@@ -37,6 +37,8 @@ import { Appearance, themeStyle } from "./appearance";
 import { Backups } from "./backups";
 import { Operations } from "./operations";
 import "./style.css";
+import { LiveMap, Reports } from "./field";
+import { MapPinned, Inbox } from "lucide-react";
 const tabs = {
 	Overview: House,
 	Console: Terminal,
@@ -44,6 +46,8 @@ const tabs = {
 	Admins: ShieldCheck,
 	Updates: Download,
 	Players: Users,
+	"Live map": MapPinned,
+	Reports: Inbox,
 	Moderation: ShieldCheck,
 	Resources: Puzzle,
 	Server: Settings,
@@ -204,7 +208,10 @@ function App() {
 								(name === "Server" && s.scopes?.includes("world") && running) ||
 								name === "Overview" ||
 								name === "Resources" ||
-								(!viewer && ["Players", "Moderation"].includes(name)),
+								(!viewer &&
+									["Players", "Moderation", "Live map", "Reports"].includes(
+										name,
+									)),
 						)
 						.map(([name, Icon]) => (
 							<button
@@ -397,6 +404,8 @@ function App() {
 					</>
 				)}
 				{tab === "Players" && <Players {...panel} />}
+				{tab === "Live map" && !viewer && <LiveMap {...panel} />}
+				{tab === "Reports" && !viewer && <Reports {...panel} />}
 				{tab === "Moderation" && <Moderation {...panel} />}
 				{tab === "Appearance" && operator && <Appearance {...panel} />}
 				{tab === "Backups" && operator && <Backups {...panel} />}

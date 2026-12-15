@@ -10,7 +10,16 @@ export type World = {
 	traffic: number;
 	people: number;
 };
+type AdminTag = {
+	text: string;
+	color: string;
+	bold: boolean;
+	brackets: boolean;
+	enabled: boolean;
+};
 export type Settings = {
+	admin_tag: AdminTag;
+	issue: string | null;
 	revision: string;
 	name: string;
 	slots: number;
@@ -134,6 +143,136 @@ function CopyField({ title, value }: { title: string; value: string }) {
 				{t(result)}
 			</button>
 		</div>
+	);
+}
+function ServerHealth({ s }: { s: Snapshot }) {
+	const installed = Object.entries(s.inventory ?? {});
+	const live = s.status === "Running" && s.resources.length > 0;
+	const running = new Set(
+		s.resources.filter((r) => r.running).map((r) => r.name),
+	);
+	const stopped = live
+		? installed
+				.filter(([name, auto]) => auto && !running.has(name))
+				.map(([name]) => name)
+		: [];
+	const issue = !s.settings
+		? "Check server.toml syntax and admin tag field types."
+		: s.settings.issue;
+	return (
+		<section className="card list">
+			<h2>
+				<ShieldCheck />
+				{t("Server health")}
+			</h2>
+			<div className="row">
+				<div>
+					server.toml
+					<small className={issue || s.unconfirmed ? "warn" : "good"}>
+						{t(
+							issue ??
+								(s.unconfirmed
+									? "Pending startup verification"
+									: "Listing, world and admin tag pass panel checks"),
+						)}
+					</small>
+				</div>
+			</div>
+			<div className="row">
+				<div>
+					{t("Resources")} · {installed.length} {t("detected on disk")}
+					{!installed.length && (
+						<small className="warn">
+							{t("Check the resources folder and manifest files.")}
+						</small>
+					)}
+					{live ? (
+						<small>
+							{running.size} / {s.resources.length} {t("running")}
+						</small>
+					) : (
+						<small>{t("Waiting for live resource data")}</small>
+					)}
+					{stopped.length > 0 && (
+						<small className="warn">
+							{t("Autostart enabled but not running")} · {stopped.join(", ")}.{" "}
+							{t("Check Resources and Console.")}
+						</small>
+					)}
+					{live && !running.has("chat") && (
+						<small className="warn">
+							{t("Chat is inactive. Check the chat resource for admin tags.")}
+						</small>
+					)}
+				</div>
+			</div>
+		</section>
+	);
+}
+function TagFields({
+	tag,
+	edit,
+}: {
+	tag: AdminTag;
+	edit: (tag: AdminTag) => void;
+}) {
+	const word = tag.text.trim();
+	const invalid = !word || Array.from(word).length > 16;
+	return (
+		<>
+			<h3>{t("Admin tag")} · SixM 192+</h3>
+			<div className="fields">
+				<label>
+					{t("Tag text")}
+					<input
+						required
+						value={tag.text}
+						aria-invalid={invalid}
+						onChange={(e) => edit({ ...tag, text: e.target.value })}
+					/>
+				</label>
+				<label>
+					{t("Tag color")}
+					<input
+						type="color"
+						value={tag.color}
+						onChange={(e) => edit({ ...tag, color: e.target.value })}
+					/>
+				</label>
+				{(["enabled", "brackets", "bold"] as const).map((key) => (
+					<label key={key} className="check">
+						<input
+							type="checkbox"
+							checked={tag[key]}
+							onChange={(e) => edit({ ...tag, [key]: e.target.checked })}
+						/>
+						{t({ enabled: "Enabled", brackets: "Brackets", bold: "Bold" }[key])}
+					</label>
+				))}
+			</div>
+			{invalid && <small role="alert">{t("Enter 1–16 characters.")}</small>}
+			<div className="row">
+				<small>{t("Chat preview")}</small>
+				<div
+					style={{
+						background: "#15171c",
+						color: "#fff",
+						padding: "8px 12px",
+						borderRadius: 6,
+						overflowWrap: "anywhere",
+					}}
+				>
+					{tag.enabled && (
+						<span
+							style={{ color: tag.color, fontWeight: tag.bold ? 700 : 400 }}
+						>
+							{tag.brackets ? `[${word}]` : word}{" "}
+						</span>
+					)}
+					Alex: {t("Welcome!")}
+				</div>
+			</div>
+		</>
 	);
 }
 function Editor({ s, send, ask, initial }: Panel & { initial: Settings }) {
@@ -280,12 +419,23 @@ function Editor({ s, send, ask, initial }: Panel & { initial: Settings }) {
 							/>
 						</label>
 					</div>
+					<TagFields
+						tag={cfg.admin_tag}
+						edit={(admin_tag) => set({ ...cfg, admin_tag })}
+					/>
 					<h3>{t("World at startup")}</h3>
 					<WorldFields
 						world={cfg.world}
 						edit={(world) => set({ ...cfg, world })}
 					/>
-					<button type="submit" className="primary">
+					<button
+						disabled={
+							!cfg.admin_tag.text.trim() ||
+							Array.from(cfg.admin_tag.text.trim()).length > 16
+						}
+						type="submit"
+						className="primary"
+					>
 						{t("Save settings")}
 					</button>
 				</fieldset>
@@ -301,6 +451,7 @@ export function Server(panel: Panel) {
 	const live = s.status === "Running";
 	return (
 		<>
+			{operator && <ServerHealth s={s} />}
 			{live && (
 				<section className="card list">
 					<h2>
@@ -386,12 +537,9 @@ export function Server(panel: Panel) {
 					)}
 				</section>
 			)}
-			{operator &&
-				(s.settings ? (
-					<Editor key={s.settings.revision} {...panel} initial={s.settings} />
-				) : (
-					<p role="alert">Cannot parse server.toml.</p>
-				))}
+			{operator && s.settings && (
+				<Editor key={s.settings.revision} {...panel} initial={s.settings} />
+			)}
 			{operator && (
 				<section className="card list">
 					<h2>SixAdmin companion</h2>

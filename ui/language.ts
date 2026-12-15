@@ -1,6 +1,29 @@
 export const german = new URLSearchParams(location.search).get("lang") === "de";
 document.documentElement.lang = german ? "de" : "en";
 const labels: Record<string, string> = {
+	"Admin tag": "Admin-Tag",
+	"Tag text": "Tag-Text",
+	"Tag color": "Tag-Farbe",
+	Brackets: "Klammern",
+	Bold: "Fett",
+	"Chat preview": "Chat-Vorschau",
+	"Welcome!": "Willkommen!",
+	"Enter 1–16 characters.": "Gib 1–16 Zeichen ein.",
+	"Server health": "Serverzustand",
+	"Pending startup verification": "Prüfung beim Start steht aus",
+	"Check server.toml syntax and admin tag field types.":
+		"Prüfe die Syntax von server.toml und die Feldtypen des Admin-Tags.",
+	"Listing, world and admin tag pass panel checks":
+		"Servereintrag, Welt und Admin-Tag haben die Panelprüfung bestanden",
+	"detected on disk": "lokal erkannt",
+	"Check the resources folder and manifest files.":
+		"Prüfe den Ressourcenordner und die Manifestdateien.",
+	"Waiting for live resource data": "Warte auf Live-Daten zu Ressourcen",
+	"Autostart enabled but not running": "Autostart aktiv, aber nicht gestartet",
+	"Check Resources and Console.": "Prüfe Ressourcen und Konsole.",
+	"Chat is inactive. Check the chat resource for admin tags.":
+		"Chat ist inaktiv. Prüfe für Admin-Tags die Chat-Ressource.",
+	running: "aktiv",
 	"Claim server": "Server beanspruchen",
 	"Verification code": "Bestätigungscode",
 	Listing: "Listeneintrag",
@@ -226,6 +249,52 @@ const labels: Record<string, string> = {
 	"Join address": "Serveradresse",
 	"Status unavailable": "Status nicht verfügbar",
 	"Loading…": "Lädt…",
+
+	"Live map": "Live-Karte",
+	Reports: "Meldungen",
+	Timeline: "Verlauf",
+	timeline: "Verlauf",
+	sessions: "Sitzungen",
+	warn: "Verwarnung",
+	join: "Beitritt",
+	leave: "Abmeldung",
+	death: "Tod",
+	respawn: "Wiedereinstieg",
+	report: "Meldung",
+	kick: "Rauswurf",
+	ban: "Sperre",
+	"Start the SixAdmin companion for live positions, reports and life events.":
+		"Starte den SixAdmin Companion für Positionen, Meldungen, Todesfälle und Wiedereinstiege.",
+	located: "geortet",
+	cell: "Feld",
+	"Waiting for player positions.": "Warte auf Spielerpositionen.",
+	"Select a player on the map or in the list.":
+		"Wähle einen Spieler auf der Karte oder in der Liste.",
+	Unassigned: "Nicht zugewiesen",
+	Reopen: "Wieder öffnen",
+	"Assign to me": "Übernehmen",
+	Unassign: "Freigeben",
+	"Only visible to the moderation team.":
+		"Nur für das Moderationsteam sichtbar.",
+	"Internal note": "Interne Notiz",
+	"Close report": "Meldung schließen",
+	History: "Verlauf",
+	Open: "Offen",
+	Closed: "Geschlossen",
+	"No closed reports.": "Keine geschlossenen Meldungen.",
+	"Players can send a report in chat with /report followed by a message.":
+		"Spieler können im Chat mit /report und einer Nachricht ein Problem melden.",
+	claim: "Übernommen",
+	release: "Freigegeben",
+	close: "Geschlossen",
+	reopen: "Wieder geöffnet",
+	"Latest 25": "Letzte 25",
+	"Upgrade the SixAdmin companion to 1.1 for positions, reports and life events.":
+		"Aktualisiere den SixAdmin Companion auf 1.1 für Positionen, Meldungen, Todesfälle und Wiedereinstiege.",
+	"Showing the latest 50 closed reports.":
+		"Die letzten 50 geschlossenen Meldungen sind sichtbar.",
+	"Showing the oldest 100 open reports.":
+		"Die ältesten 100 offenen Meldungen sind sichtbar.",
 };
 export function t(label: string) {
 	return german ? (labels[label] ?? label) : label;

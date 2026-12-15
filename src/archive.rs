@@ -157,7 +157,7 @@ fn query(db: &Connection, a: Search) -> rusqlite::Result<Value> {
         }
         _ => {
             let mut statement = db.prepare(
-                "SELECT id,at,kind,subject,text FROM journal WHERE (?1='' OR kind=?1)
+                "SELECT id,at,kind,subject,text FROM journal WHERE (?1='' OR kind=?1 OR (?1='timeline' AND subject<>'' AND kind IN ('join','leave','warn','ban','kick','report','death','respawn')))
                  AND (?2='' OR subject=?2) AND instr(lower(text),lower(?3))
                  ORDER BY id DESC LIMIT 100 OFFSET ?4",
             )?;

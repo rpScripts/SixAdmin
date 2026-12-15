@@ -8,6 +8,61 @@ use std::{
 };
 use toml_edit::{Array, DocumentMut, Item, Value};
 
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct AdminTag {
+    text: String,
+    color: String,
+    enabled: bool,
+    brackets: bool,
+    bold: bool,
+}
+
+impl Default for AdminTag {
+    fn default() -> Self {
+        Self {
+            text: "Admin".into(),
+            color: "#e63c3c".into(),
+            enabled: true,
+            brackets: true,
+            bold: false,
+        }
+    }
+}
+
+impl AdminTag {
+    fn read(doc: &toml::Table) -> Option<Self> {
+        let Some(value) = doc.get("admin_tag") else {
+            return Some(Self::default());
+        };
+        let mut tag: Self = value.clone().try_into().ok()?;
+        // SixM 192 config::COLOURS. Keep named colours intact on unrelated saves.
+        tag.color = match tag.color.trim().to_ascii_lowercase().as_str() {
+            "red" => "#e63c3c",
+            "orange" => "#ff9632",
+            "yellow" => "#fadc50",
+            "green" => "#5ad26e",
+            "blue" => "#5096ff",
+            "purple" => "#aa6ef0",
+            "pink" => "#f578c8",
+            "white" => "#f5f5f5",
+            "grey" | "gray" => "#a0a0a0",
+            other => other,
+        }
+        .to_owned();
+        Some(tag)
+    }
+    fn valid(&self) -> bool {
+        let text = self.text.trim();
+        (1..=16).contains(&text.chars().count())
+            && !text.chars().any(char::is_control)
+            && self
+                .color
+                .strip_prefix('#')
+                .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct World {
@@ -27,6 +82,9 @@ pub struct Settings {
     pub welcome: String,
     pub who: String,
     pub world: World,
+    pub admin_tag: AdminTag,
+    #[serde(default)]
+    pub issue: Option<String>,
     pub revision: String,
 }
 pub fn reach(who: &str) -> bool {
@@ -98,7 +156,9 @@ pub fn read(root: &Path) -> Option<Settings> {
         },
     );
     let weather = string("weather", "cycle");
-    Some(Settings {
+    let mut settings = Settings {
+        admin_tag: AdminTag::read(&c)?,
+        issue: None,
         revision: digest(&raw),
         name: list
             .get("name")
@@ -138,7 +198,32 @@ pub fn read(root: &Path) -> Option<Settings> {
             traffic: density("traffic", 0.6),
             people: density("people", 1.),
         },
-    })
+    };
+    // Defaults are useful for missing fields, but a mistyped setting must not
+    // be reported as healthy just because it falls back to one of them.
+    let malformed = ["who", "welcome", "time", "weather"]
+        .iter()
+        .any(|key| c.get(*key).is_some_and(|v| !v.is_str()))
+        || c.get("max_players").is_some_and(|v| !v.is_integer())
+        || c.get("ambient").is_some_and(|v| !v.is_bool())
+        || ["traffic", "people"].iter().any(|key| {
+            c.get(*key)
+                .is_some_and(|v| !v.is_float() && !v.is_integer())
+        })
+        || c.get("list").is_some_and(|v| !v.is_table())
+        || ["name", "description"]
+            .iter()
+            .any(|key| list.get(*key).is_some_and(|v| !v.is_str()))
+        || list.get("tags").is_some_and(|v| {
+            v.as_array()
+                .is_none_or(|tags| tags.iter().any(|v| !v.is_str()))
+        });
+    settings.issue = if malformed {
+        Some("Check field types in server.toml before saving.".into())
+    } else {
+        validate(&settings).err()
+    };
+    Some(settings)
 }
 fn replace(item: &mut Item, mut value: Value) {
     if let Some(old) = item.as_value() {
@@ -146,9 +231,9 @@ fn replace(item: &mut Item, mut value: Value) {
     }
     *item = Item::Value(value);
 }
-pub fn edit(raw: &str, c: &Settings) -> Result<String, String> {
-    if digest(raw) != c.revision {
-        return Err("Settings changed on disk. Reload before saving.".into());
+fn validate(c: &Settings) -> Result<(), String> {
+    if !c.admin_tag.valid() {
+        return Err("Check admin tag text (1–16 characters) and color (#rrggbb).".into());
     }
     let valid =
         |s: &str, n: usize| s.encode_utf16().count() <= n && !s.chars().any(char::is_control);
@@ -167,6 +252,13 @@ pub fn edit(raw: &str, c: &Settings) -> Result<String, String> {
         return Err("Invalid listing, visibility, welcome or slot count.".into());
     }
     c.world.commands()?;
+    Ok(())
+}
+pub fn edit(raw: &str, c: &Settings) -> Result<String, String> {
+    if digest(raw) != c.revision {
+        return Err("Settings changed on disk. Reload before saving.".into());
+    }
+    validate(c)?;
     let mut doc = raw
         .parse::<DocumentMut>()
         .map_err(|_| "Invalid server.toml")?;
@@ -197,6 +289,36 @@ pub fn edit(raw: &str, c: &Settings) -> Result<String, String> {
         &mut doc["list"]["tags"],
         Value::Array(c.tags.iter().map(String::as_str).collect::<Array>()),
     );
+    let old = AdminTag::read(&raw.parse().map_err(|_| "Invalid server.toml")?)
+        .ok_or("Check the [admin_tag] fields in server.toml.")?;
+    let tag = &c.admin_tag;
+    if tag != &old {
+        if !doc.contains_key("admin_tag") {
+            doc["admin_tag"] = Item::Table(Default::default());
+        }
+        let section = doc["admin_tag"]
+            .as_table_like_mut()
+            .ok_or("Expected [admin_tag] table.")?;
+        for (key, changed, value) in [
+            ("text", tag.text != old.text, Value::from(tag.text.trim())),
+            ("color", tag.color != old.color, tag.color.as_str().into()),
+            ("enabled", tag.enabled != old.enabled, tag.enabled.into()),
+            (
+                "brackets",
+                tag.brackets != old.brackets,
+                tag.brackets.into(),
+            ),
+            ("bold", tag.bold != old.bold, tag.bold.into()),
+        ] {
+            if changed {
+                if let Some(item) = section.get_mut(key) {
+                    replace(item, value);
+                } else {
+                    section.insert(key, Item::Value(value));
+                }
+            }
+        }
+    }
     let out = doc.to_string();
     out.parse::<toml::Table>()
         .map_err(|_| "Could not validate new settings.")?;
@@ -313,6 +435,34 @@ pub fn persist(root: &Path, world: &World, revision: &str) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn admin_tags_and_diagnostics() {
+        let root = std::env::temp_dir().join(format!("tags-{}", rand::random::<u64>()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("server.toml");
+        let raw = "[admin_tag]\ntext='Admin' # keep\ncolor='blue'\n";
+        fs::write(&path, raw).unwrap();
+        let mut c = read(&root).unwrap();
+        assert_eq!(c.admin_tag.color, "#5096ff");
+        c.admin_tag.text = "Staff".into();
+        c.admin_tag.bold = true;
+        let edited = edit(raw, &c).unwrap();
+        assert!(edited.contains("# keep") && edited.contains("color='blue'"));
+        fs::write(&path, edited).unwrap();
+        assert_eq!(read(&root).unwrap().admin_tag, c.admin_tag);
+        c.admin_tag.text = "x".repeat(17);
+        assert!(edit(raw, &c).is_err());
+        for invalid in [
+            "[admin_tag]\ncolor='bogus'",
+            "traffic=2",
+            "max_players=-1",
+            "max_players='32'",
+        ] {
+            fs::write(&path, invalid).unwrap();
+            assert!(read(&root).unwrap().issue.is_some());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn safe_edit() {
         let root = std::env::temp_dir().join(format!("config-{}", rand::random::<u64>()));

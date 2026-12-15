@@ -22,7 +22,19 @@ Use the [latest preview](https://github.com/sixM-mod/SixAdmin/releases) on an in
 
 Setup refuses to replace an existing binary. For updates stop SixM, exit SixAdmin, back up the directory and move the old panel executable aside before installing again. To uninstall, remove only the installed panel executable. The SQLite database, snapshots and server files stay in place.
 
-## New in 0.3 preview
+## New in 0.4 preview
+
+Use [SixM build 192](https://github.com/traidy2222/sixm/releases/tag/p11.197) for all five features. Back up the entire installation with both processes stopped before upgrading. The panel adds two tables to its own database. For existing companion installations, move the backed-up `resources/sixadmin` folder outside `resources`, then install companion 1.1 from **Server** while SixM is stopped. Merge any local customizations separately. The installer refuses to overwrite an existing folder.
+
+- **Live map** shows players on a scaled coordinate grid per zone. Select a marker or list entry to use player actions. Companion positions arrive about every two seconds and expire after six seconds. The panel keeps them in memory. Running the resource outside SixAdmin can expose coordinates and reports in raw server logs.
+- **Reports** accepts `/report <message>` from players, up to 240 bytes every 30 seconds. Operators and moderators can claim a report, add internal notes and reopen closed reports. The owner or an operator can release or close it. The panel shows the oldest 100 open reports, 50 most recently created closed reports and the latest 25 changes per report. Older records remain in the database.
+- **Server health** checks panel-managed configuration, resource inventory, inactive chat and autostart discrepancies. Inventory checks cover the default resources directory.
+- **Admin tag** on Server previews the server default. Save and restart to apply it. Players may have individual overrides.
+- **Player activity** in Players combines sampled joins and departures, submitted moderation actions, reports, deaths and respawns for operators. Refresh to see new activity. Events can be missed before the first roster sample. Short keys may collide.
+
+Positions, report intake and life events require the running companion. Build 191 lacks life events and the native admin tag.
+
+## 0.3 preview
 
 Start with [server recipes, live controls and recovery](docs/operations.md) or set up [Docker, community status, Discord and webhooks](docs/integrations.md). Choose **Deutsch** at sign-in for German navigation and common controls. Some guidance, errors and server output remain in English.
 
@@ -146,7 +158,7 @@ By default, sign in as `operator` with `SIXADMIN_PASSWORD`. To add named account
 | Role | Server data and actions |
 | --- | --- |
 | `operator` | All panel functions including process control, resource actions, whitelist, player notes, console and operations. Treat this as privileged server access. |
-| `moderator` | Online roster, moderation feed, announcements, kick, ban, ban list and unban. Private notices and warnings with the companion. Operators can separately grant restart, resource, world and online invitation access. |
+| `moderator` | Online roster, live map, reports, moderation feed, announcements, kick, ban, ban list and unban. Private notices and warnings with the companion. Operators can separately grant restart, resource, world and online invitation access. |
 | `bridge` | Service account for the optional integration worker. Online roster, status and invitation requests only. |
 | `viewer` | Metrics, player count and resource status. No player identities, notes, activity log, console or actions. |
 
@@ -192,7 +204,8 @@ SixAdmin stores its tables in `sixadmin.sqlite3` beside `sixm-server` and `serve
 | SixAdmin tables | Contents |
 | --- | --- |
 | `profiles`, `visits` | Player history, notes and sessions |
-| `journal`, `metrics` | Console output, warnings and performance samples |
+| `journal`, `metrics` | Console output, player activity and performance samples |
+| `reports`, `report_events` | Reports, assignments, notes and status changes |
 | `operations`, `daily`, `preferences` | Activity log, restart schedule and panel settings |
 
 Server snapshots include `data/` and exclude `sixadmin.sqlite3`. Back up the panel file separately with SixAdmin stopped. Protect it and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.

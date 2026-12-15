@@ -7,6 +7,24 @@ export type Theme = {
 	size: number;
 };
 export type Snapshot = {
+	positions?: {
+		id: number;
+		key: string;
+		x: number;
+		y: number;
+		z: number;
+		zone: number;
+	}[];
+	reports?: {
+		id: number;
+		at: number;
+		key: string;
+		name: string;
+		text: string;
+		owner: string;
+		closed: boolean;
+		events: [number, string, string][];
+	}[];
 	build: number | null;
 	queued: boolean;
 	inventory?: Record<string, boolean | null>;

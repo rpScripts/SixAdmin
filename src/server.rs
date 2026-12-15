@@ -100,6 +100,7 @@ impl Manager {
         operations::init(&m.db, &mut m.s, now())?;
         crate::preferences::init(&m.db, &mut m.s, now())?;
         archive::init(&m.db)?;
+        crate::field::init(&m.db, &mut m.s)?;
         let pref = |name: &str| {
             m.db.query_row("SELECT value FROM preferences WHERE name=?", [name], |r| {
                 r.get::<_, String>(0)
@@ -302,7 +303,16 @@ impl Manager {
         self.update_at = Some(Instant::now());
         Ok(())
     }
-    async fn action(&mut self, a: Action, actor: &str) -> Result<(), String> {
+    fn ingest(&mut self, line: &str) {
+        if let Some(event) = crate::companion::parse(line) {
+            if let Err(e) = crate::field::receive(&self.db, &mut self.s, event, now()) {
+                self.s.log(&format!("Companion event failed: {e}"))
+            }
+        } else {
+            self.s.ingest(line)
+        }
+    }
+    async fn action(&mut self, a: Action, actor: &str, operator: bool) -> Result<(), String> {
         let running = self.s.status == "Running";
         let root = self.exe.parent().unwrap().to_owned();
         let offline = self.child.is_none() && self.retry.is_none();
@@ -665,6 +675,17 @@ impl Manager {
                 }
                 self.history().map_err(|e| e.to_string())?;
             }
+            "report" => {
+                return crate::field::update(
+                    &self.db,
+                    &mut self.s,
+                    a.key.parse().map_err(|_| "Invalid report")?,
+                    &a.value,
+                    actor,
+                    operator,
+                    now(),
+                );
+            }
             "command" if running => {
                 let line = a.value.trim();
                 if line == "players" || line == "resources" {
@@ -707,6 +728,12 @@ impl Manager {
                 }
                 self.write(line).await.map_err(|e| e.to_string())?;
                 self.s.log(&format!("> {line}"));
+                if let Some(kind @ ("kick" | "ban")) = line.split_whitespace().next()
+                    && let Err(e) =
+                        archive::log(&self.db, now(), kind, &a.key, &format!("{actor} · {line}"))
+                {
+                    self.s.log(&format!("Timeline unavailable: {e}"));
+                }
                 if matches!(
                     line.split_whitespace().next(),
                     Some("stop" | "start" | "restart" | "ensure" | "refresh")
@@ -732,7 +759,7 @@ impl Manager {
         }
         let early = self.s.unconfirmed;
         while let Ok(line) = self.lines.try_recv() {
-            self.s.ingest(&line)
+            self.ingest(&line)
         }
         self.s.fingerprint = None;
         self.s.invite = None;
@@ -1166,12 +1193,12 @@ impl Manager {
             tokio::select! {
                 _ = &mut shutdown => break,
                 Some(line) = self.lines.recv() => {
-                    self.s.ingest(&line);
+                    self.ingest(&line);
                     continue;
                 }
                 Some((session, action, reply)) = rx.recv() => {
                     let summary = operations::describe(&action);
-                    let result = if self.allowed(&session,&action){self.action(action,&session.name).await}else{Err("Permission denied".into())};
+                    let result = if self.allowed(&session,&action){self.action(action,&session.name,session.role==access::Role::Operator).await}else{Err("Permission denied".into())};
                     match &result {
                         Ok(()) => self.record(&session.name, &summary, "Accepted"),
                         Err(_) => self.record(&session.name, "Action rejected", "Rejected"),
@@ -1199,6 +1226,7 @@ impl Manager {
                     )
                 })
                 .collect();
+            crate::field::expire(&mut self.s, at);
             publish.send_replace(crate::community::publish(&self.s));
             updates.send_replace(serde_json::to_string(&self.s).unwrap());
         }

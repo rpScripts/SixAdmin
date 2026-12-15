@@ -33,6 +33,7 @@ pub fn single(time: &str, now: u64) -> Result<u64, String> {
 
 pub fn describe(a: &Action) -> String {
     match a.kind.as_str() {
+        "report" => format!("Report #{}", a.key),
         "autostart" | "plan" | "check_update" | "settings_restart" | "world_save"
         | "admin_revoke" | "admin_fluxer" => a.kind.clone(),
         "auto_update" => format!("Automatic SixM updates {}", a.value),

@@ -53,14 +53,16 @@ export function Archive({
 	subject?: string;
 	onClose?: () => void;
 }) {
-	const [kind, select] = useState(subject ? "sessions" : "");
+	const [kind, select] = useState(subject ? "timeline" : "");
 	const [offset, page] = useState(0);
 	const [q, filter] = useState("");
 	const [refresh, bump] = useState(0);
 	const { rows, error } = useArchive<Entry>(kind, q, subject, offset, refresh);
 	return (
 		<section className="card list">
-			<h2>{subject ? `Player record · ${subject}` : t("Log archive")}</h2>
+			<h2>
+				{subject ? `${t("Player activity")} · ${subject}` : t("Log archive")}
+			</h2>
 			<div className="actions">
 				<select
 					aria-label="Record type"
@@ -72,11 +74,22 @@ export function Archive({
 					}}
 				>
 					{(subject
-						? ["sessions", "warn", "join", "leave"]
+						? [
+								"timeline",
+								"sessions",
+								"warn",
+								"join",
+								"leave",
+								"death",
+								"respawn",
+								"report",
+								"kick",
+								"ban",
+							]
 						: ["", "command", "console", "chat", "warn", "join", "leave"]
 					).map((v) => (
 						<option key={v} value={v}>
-							{v || "All events"}
+							{t(v || "All events")}
 						</option>
 					))}
 				</select>
@@ -103,15 +116,18 @@ export function Archive({
 			</div>
 			{error && <p role="alert">{error}</p>}
 			{!rows.length && <p>{t("No records found.")}</p>}
-			{rows.map(([id, t, label, key, value]) => (
-				<div key={id} className="record">
-					<time>{new Date(t * 1000).toLocaleString()}</time>
+			{rows.map(([id, at, label, key, value]) => (
+				<div
+					key={id}
+					className={kind === "timeline" ? "record field-event" : "record"}
+				>
+					<time>{new Date(at * 1000).toLocaleString()}</time>
 					<b>
-						{label} {key}
+						{kind === "timeline" ? t(label) : label} {!subject && key}
 					</b>
 					<span>
 						{typeof value === "number"
-							? duration(value - t) +
+							? duration(value - at) +
 								" · last seen " +
 								new Date(value * 1000).toLocaleString()
 							: value}
@@ -199,7 +215,7 @@ export function Profiles({ s, ask, send }: Panel) {
 					</div>
 					<div className="actions">
 						<button type="button" onClick={() => open(p.key)}>
-							{t("Record")}
+							{t("Timeline")}
 						</button>
 						<button
 							type="button"

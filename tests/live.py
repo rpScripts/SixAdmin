@@ -157,6 +157,21 @@ def exercise():
     if "--legacy" in sys.argv:
         assert not snapshot["native_players"] and not snapshot["native_resources"]
     print("PASS server adapter", "native" if snapshot["native_resources"] else "legacy")
+    assert not snapshot["auto_update"]
+    action("auto_update", "invalid", status=400)
+    action("auto_update", "on")
+    until(lambda s: s["auto_update"])
+    due_update = ((int(time.time()) + 40 + 59) // 60) * 60
+    action("schedule", time.strftime("%H:%M", time.gmtime(due_update)))
+    scheduled = until(lambda s: s["updating"], 85)
+    assert scheduled["next"] == due_update + 86400 and scheduled["restart"] is None
+    assert any(row[3:] == ["Automatic SixM update", "Requested"] for row in scheduled["audit"])
+    action("cancel_update")
+    until(lambda s: not s["updating"] and s["next"] == due_update + 86400)
+    action("schedule", "")
+    action("auto_update", "off")
+    until(lambda s: not s["auto_update"] and s["next"] is None)
+    print("PASS automatic update handoff and cancellation")
     action("update")
     until(lambda s:s["updating"])
     action("restart","1",status=400)

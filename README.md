@@ -37,7 +37,7 @@ Back up the complete directory while both processes are stopped before upgrading
 - **Players** — inspect current players, kick, ban, invite, search saved profiles, review sessions, add private notes and change in-game admin rights. The companion adds private messages and recorded warnings. Playtime is sampled. Short keys may change or collide and are unsuitable for identity verification.
 - **Moderation** — announcements, ban lists, unban by record number, whitelist controls, invitations and recent refusals. Enabling the whitelist invites everyone currently connected.
 - **Resources** — find, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
-- **Operations** — schedule up to 12 daily restarts in UTC, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
+- **Operations** — schedule up to 12 daily restarts in UTC, optionally install signed SixM updates, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
 - **Appearance** — preview custom accent colors, four typefaces and five text sizes for your team.
 - **Backups** — schedule daily snapshots with optional rotation, create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
 - **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session. Operators can add temporary accounts and grant individual permissions.
@@ -157,13 +157,19 @@ Sign in with separate browser profiles for simultaneous accounts. Tabs sharing a
 
 Enter comma-separated UTC times in **Operations**, for example `04:00,16:00`. The next occurrence is shown in browser-local time. A running server gets staged warnings through stock chat starting up to 30 minutes ahead. The cancellable daily countdown starts in the final minute. Cancelling an active daily countdown skips that occurrence. Disable the schedule to stop future runs. Offline occurrences are skipped. A manual countdown takes precedence if already active. The daily setting persists across supervisor restarts.
 
+### Automatic SixM updates
+
+As an operator, enable **Operations → Install signed SixM updates at daily restarts** and set a daily restart time. This option defaults to off and stays saved when you disable the schedule. It never starts an offline server. Manual timers, crash recovery and backup restarts keep the installed build.
+
+SixAdmin hands the last 30 seconds to SixM. Use **Cancel update** during that countdown to skip this occurrence. SixM restarts even if the build is current. Check **Operations** for the request and **Console** for the actual result. A compatible signed release, a writable installation and native updates enabled in SixM are required. See [update and rollback details](docs/operations.md).
+
 The activity log records operator requests processed by the supervisor and lifecycle events. It excludes passwords, note contents, announcement text and moderation reasons. An accepted command can still be refused by SixM. The log does not cover every server event or denied HTTP request. Anyone with database access can change it.
 
 ## Operating boundaries
 
 Use a trusted, single-user host and local browser. The native HTTP listener binds to IPv4 loopback. The Compose example publishes the panel to host loopback. Keep all administration routes private. See the [public route allowlist](docs/integrations.md#public-status) before configuring a proxy. Cookies are host-scoped across ports. Only run trusted local services, server binaries and resources. Use separate browser profiles and avoid sharing accounts.
 
-SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. Only **Check and restart** invokes the SixM updater. Scheduled messages use the chat resource. One-off timers live only in memory.
+SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. The SixM updater runs on **Check and restart** and on eligible daily restarts with automatic updates enabled. Scheduled messages use the chat resource. One-off timers live only in memory.
 
 The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Use the dedicated Players and Server controls for admin grants and updates. Shell commands and direct database operations are unavailable.
 

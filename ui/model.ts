@@ -11,6 +11,7 @@ export type Snapshot = {
 	community: Community;
 	unconfirmed: boolean;
 	companion: boolean;
+	auto_update: boolean;
 	watchdog: boolean;
 	cleanup: boolean;
 	updating: boolean;

@@ -199,6 +199,9 @@ mod tests {
             a.value = op.into();
             assert!(!Role::Moderator.permits(&a))
         }
+        a.kind = "auto_update".into();
+        assert!(!Role::Moderator.permits(&a));
+        assert!(scope(&a).is_none());
         a.kind = "schedule".into();
         assert!(!Role::Moderator.permits(&a));
     }

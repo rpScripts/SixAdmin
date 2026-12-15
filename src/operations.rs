@@ -33,6 +33,7 @@ pub fn single(time: &str, now: u64) -> Result<u64, String> {
 
 pub fn describe(a: &Action) -> String {
     match a.kind.as_str() {
+        "auto_update" => format!("Automatic SixM updates {}", a.value),
         "cleanup" => format!("Inactive profile cleanup {}", a.value),
         "account_add" | "account_revoke" => format!("{} {}", a.kind, a.key),
         "discord_invite" => "Discord role invitation".into(),

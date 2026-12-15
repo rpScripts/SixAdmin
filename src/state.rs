@@ -20,6 +20,7 @@ pub struct Snapshot {
     pub host: Host,
     pub fingerprint: Option<String>,
     pub invite: Option<String>,
+    pub auto_update: bool,
     pub watchdog: bool,
     pub cleanup: bool,
     pub updating: bool,

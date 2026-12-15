@@ -28,6 +28,7 @@ pub struct Manager {
     stop_at: Option<Instant>,
     relaunch: bool,
     backup_on_exit: bool,
+    daily_countdown: bool,
     backup_countdown: bool,
     failures: u8,
     retry: Option<Instant>,
@@ -74,6 +75,7 @@ impl Manager {
             stop_at: None,
             relaunch: false,
             backup_on_exit: false,
+            daily_countdown: false,
             backup_countdown: false,
             failures: 0,
             retry: None,
@@ -97,6 +99,7 @@ impl Manager {
             .and_then(|v| crate::community::Community::parse(&v).ok())
             .unwrap_or_default();
         m.s.cleanup = pref("cleanup")?.as_deref() == Some("on");
+        m.s.auto_update = pref("auto_update")?.as_deref() == Some("on");
         m.s.watchdog = pref("watchdog")?.as_deref() == Some("on");
         for (name, account) in app.users.lock().unwrap().iter() {
             m.s.team.insert(name.clone(), account.role);
@@ -217,6 +220,7 @@ impl Manager {
         self.relaunch = restart;
         self.stop_at = Some(Instant::now());
         self.s.restart = None;
+        self.daily_countdown = false;
         self.backup_countdown = false;
         self.s.status = "Stopping";
         self.s.log("Waiting for SixM to shut down…");
@@ -271,6 +275,12 @@ impl Manager {
             .resources
             .iter()
             .any(|r| r.name == "sixadmin" && r.running)
+    }
+    async fn begin_update(&mut self) -> io::Result<()> {
+        self.write("restart").await?;
+        self.s.updating = true;
+        self.update_at = Some(Instant::now());
+        Ok(())
     }
     async fn action(&mut self, a: Action, actor: &str) -> Result<(), String> {
         let running = self.s.status == "Running";
@@ -379,6 +389,10 @@ impl Manager {
                 self.pref("cleanup", &a.value)?;
                 self.s.cleanup = a.value == "on";
             }
+            "auto_update" if matches!(a.value.as_str(), "on" | "off") => {
+                self.pref("auto_update", &a.value)?;
+                self.s.auto_update = a.value == "on";
+            }
             "watchdog" if matches!(a.value.as_str(), "on" | "off") => {
                 self.pref("watchdog", &a.value)?;
                 self.s.watchdog = a.value == "on";
@@ -391,9 +405,7 @@ impl Manager {
                         .flatten()
                         .all(|t| t > now() + 120) =>
             {
-                self.write("restart").await.map_err(|e| e.to_string())?;
-                self.s.updating = true;
-                self.update_at = Some(Instant::now());
+                self.begin_update().await.map_err(|e| e.to_string())?;
             }
             "cancel_update"
                 if self.s.updating && !self.s.resources.iter().any(|r| r.name == "cancel") =>
@@ -500,7 +512,8 @@ impl Manager {
                     self.db.execute("DELETE FROM daily", [])
                 }
                 .map_err(|e| e.to_string())?;
-                if self.s.restart == self.s.next && self.s.restart.is_some() {
+                if self.daily_countdown {
+                    self.daily_countdown = false;
                     self.s.restart = None;
                     let _ = self.write("say Server restart cancelled").await;
                 }
@@ -539,7 +552,8 @@ impl Manager {
                     self.backup_countdown = false;
                     self.record("system", "Daily backup", "Cancelled");
                 }
-                if self.s.restart == self.s.next {
+                if self.daily_countdown {
+                    self.daily_countdown = false;
                     self.s.next = self
                         .s
                         .daily
@@ -662,6 +676,7 @@ impl Manager {
         self.s.resources.clear();
         self.s.pending = None;
         self.s.restart = None;
+        self.daily_countdown = false;
         self.backup_countdown = false;
         self.s.log("SixM exited.");
         self.record(
@@ -806,6 +821,7 @@ impl Manager {
         if self.update_at.is_some_and(|i| i.elapsed().as_secs() > 180) {
             self.s.updating = false;
             self.update_at = None;
+            self.record("system", "SixM update", "Timed out");
             self.s
                 .log("Update did not exit within 180 seconds. Check SixM.");
         }
@@ -842,14 +858,44 @@ impl Manager {
                         .daily
                         .as_ref()
                         .and_then(|time| operations::next(time, t).ok());
-                    if self.s.restart != Some(at) {
+                    if !std::mem::take(&mut self.daily_countdown) {
                         self.record("system", "Daily restart", "Skipped")
+                    } else if self.s.auto_update {
+                        self.record("system", "Automatic SixM update", "Skipped");
                     }
                 } else if at - t <= 60 && self.s.status == "Running" && self.s.restart.is_none() {
                     self.write(&format!("say Server restart in {} seconds", at - t))
                         .await?;
                     self.s.restart = Some(at);
+                    self.daily_countdown = true;
                     self.record("system", "Daily countdown", "Started");
+                }
+                // Only a countdown started by the scheduler may invoke the updater.
+                // SixM needs its own 30-second countdown to fetch a signed build.
+                if self.daily_countdown
+                    && self.s.auto_update
+                    && (29..=30).contains(&at.saturating_sub(t))
+                {
+                    let next = self
+                        .s
+                        .daily
+                        .as_deref()
+                        .and_then(|v| operations::next(v, at).ok());
+                    if !self.s.unconfirmed
+                        && [next, self.s.backup_next]
+                            .into_iter()
+                            .flatten()
+                            .all(|v| v > t + 120)
+                    {
+                        self.daily_countdown = false;
+                        self.s.restart = None;
+                        self.s.next = next;
+                        if let Err(e) = self.begin_update().await {
+                            self.record("system", "Automatic SixM update", "Failed");
+                            return Err(e);
+                        }
+                        self.record("system", "Automatic SixM update", "Requested");
+                    }
                 }
             }
         }
@@ -907,7 +953,7 @@ impl Manager {
             self.failures = 0
         }
         if self.s.status == "Running" {
-            if !self.backup_countdown && self.s.restart.is_some_and(|at| at <= now()) {
+            if !self.backup_countdown && self.s.restart.is_some_and(|at| at <= t) {
                 self.stop(true)?;
                 self.record("system", "Timed restart", "Started");
                 return Ok(());

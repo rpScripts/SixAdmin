@@ -239,6 +239,11 @@ function App() {
 						)}
 					{operator && (
 						<div className="actions">
+							{running && s.updating && (
+								<button type="button" onClick={() => send("cancel_update")}>
+									{t("Cancel update")}
+								</button>
+							)}
 							{running &&
 								!s.updating &&
 								(s.restart ? (

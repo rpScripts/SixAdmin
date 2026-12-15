@@ -24,9 +24,33 @@ export function Operations({ s, send, ask }: Panel) {
 				</h2>
 				<p>
 					Enter up to 12 UTC times separated by commas. Warnings begin 30
-					minutes ahead. Missed runs are skipped. The server stays on its
-					current build.
+					minutes ahead. Missed runs are skipped.
 				</p>
+				<label className="check">
+					<input
+						type="checkbox"
+						checked={s.auto_update}
+						disabled={s.updating}
+						onChange={async (e) => {
+							const enable = e.target.checked;
+							if (
+								enable &&
+								(await ask({
+									title: "Enable automatic SixM updates?",
+									description:
+										"At each daily restart, SixM will install a newer compatible signed build if available. SixM keeps the previous build. This setting stays on even if you pause the schedule.",
+									action: "Enable updates",
+								})) === null
+							)
+								return;
+							await send("auto_update", enable ? "on" : "off");
+						}}
+					/>
+					Install signed SixM updates at daily restarts
+				</label>
+				{s.auto_update && !s.daily && (
+					<p>Enable a daily restart below to run automatic updates.</p>
+				)}
 				<label className="check">
 					<input
 						type="checkbox"

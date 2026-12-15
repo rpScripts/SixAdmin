@@ -375,6 +375,7 @@ export function Server(panel: Panel) {
 					<p>
 						SixM checks for a signed release during a 30-second restart. Players
 						disconnect even if the build is current. Follow progress in Console.
+						Configure automatic updates in Operations.
 					</p>
 					<div className="actions">
 						{s.updating ? (

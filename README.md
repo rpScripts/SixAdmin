@@ -1,14 +1,14 @@
 # SixAdmin
 
-Self-hosted local dashboard for [SixM](https://github.com/traidy2222/sixm). Start a server, see who is online, act on a report and restart a resource from the same browser window. Independent community project. Early preview, tested against SixM build 191.
+Self-hosted local dashboard for [SixM](https://github.com/traidy2222/sixm). Start a server, see who is online, act on a report and restart a resource from the same browser window. Independent community project. Preview for SixM builds 191 and 192.
 
-[Download preview installers](https://github.com/rpScripts/SixAdmin/releases) · [Build from source](#build) · [Run locally](#run) · [Test coverage](docs/verification.md) · [Report an issue](https://github.com/rpScripts/SixAdmin/issues)
+[Download preview installers](https://github.com/sixM-mod/SixAdmin/releases) · [Build from source](#build) · [Run locally](#run) · [Test coverage](docs/verification.md) · [Report an issue](https://github.com/sixM-mod/SixAdmin/issues)
 
-![Live SixAdmin overview with process metrics, player activity and a streaming console](docs/overview.png)
+![SixAdmin overview with process metrics, player activity and a streaming console](docs/overview.png)
 
 ## Install on Windows or Linux
 
-Use the [latest preview](https://github.com/rpScripts/SixAdmin/releases) on an initialized, trusted SixM server. SixM is distributed separately. Start with a disposable server. Only one supervisor should control the folder.
+Use the [latest preview](https://github.com/sixM-mod/SixAdmin/releases) on an initialized, trusted SixM server. SixM is distributed separately. Start with a disposable server. Only one supervisor should control the folder.
 
 | Platform | Download | Start |
 | --- | --- | --- |
@@ -48,15 +48,15 @@ Back up the complete directory while both processes are stopped before upgrading
 
 ## Screenshots
 
-Captured on a local SixM server with disposable headless clients. Select a screenshot to see it at full resolution.
+The screenshots show the current dashboard with simulated server activity and fictional players. Select a screenshot to see it at full resolution.
 
 | Live console | Connected players |
 | --- | --- |
 | [![Live output and console controls](docs/console.png)](docs/console.png) | [![Player list and moderation actions](docs/players.png)](docs/players.png) |
 | **Moderation** | **Resources** |
 | [![Announcements, bans and invitations](docs/moderation.png)](docs/moderation.png) | [![Resource status, memory and controls](docs/resources.png)](docs/resources.png) |
-
-[![Operations including daily scheduling and activity history](docs/operations.png)](docs/operations.png)
+| **Server settings** | **Operations** |
+| [![Live world controls and server settings](docs/server.png)](docs/server.png) | [![Restart schedule and activity history](docs/operations.png)](docs/operations.png) |
 
 <details>
 <summary>Mobile layout at 390 px</summary>
@@ -180,7 +180,7 @@ The activity log records operator requests processed by the supervisor and lifec
 
 Use a trusted, single-user host and local browser. The native HTTP listener binds to IPv4 loopback. The Compose example publishes the panel to host loopback. Keep all administration routes private. See the [public route allowlist](docs/integrations.md#public-status) before configuring a proxy. Cookies are host-scoped across ports. Only run trusted local services, server binaries and resources. Use separate browser profiles and avoid sharing accounts.
 
-SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. The SixM updater runs on **Check and restart** and on eligible weekly or daily restarts with automatic updates enabled. Scheduled messages use the chat resource. One-off timers live only in memory.
+SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. On [SixM build 192](https://github.com/traidy2222/sixm/releases/tag/p11.197), **Native JSON** indicates that SixAdmin reads structured player and resource reports from the console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. The SixM updater runs on **Check and restart** and on eligible weekly or daily restarts with automatic updates enabled. Scheduled messages use the chat resource. One-off timers live only in memory.
 
 The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Use the dedicated Players and Server controls for admin grants and updates. Shell commands and direct database operations are unavailable.
 
@@ -207,11 +207,13 @@ cargo test --locked
 cargo build --locked --release
 ```
 
-For the live test, install Python 3 and (on macOS or Linux) pgrep, stop any local SixAdmin instance and free TCP 34120 and UDP 39148. Build the [tested SixM revision](https://github.com/traidy2222/sixm/tree/28f5469c54c106a61714d628d678f08ec5fd928b) with `cargo build -p sixm-server` in the upstream checkout. Run this from SixAdmin:
+For the live test, install Python 3 and (on macOS or Linux) pgrep, stop any local SixAdmin instance and free TCP 34120 and UDP 39148. Build [SixM 192](https://github.com/traidy2222/sixm/tree/8ec6718187820710f8e29fbfbd236937ed0bab04) or [SixM 191](https://github.com/traidy2222/sixm/tree/28f5469c54c106a61714d628d678f08ec5fd928b) with `cargo build --locked -p sixm-server` in the upstream checkout. Run this from SixAdmin:
 
 ```sh
+# Build 192
+python3 tests/live.py /path/to/sixm/target/debug/sixm-server --native
+# Build 191
 python3 tests/live.py /path/to/sixm/target/debug/sixm-server --legacy
-# Use --native instead when testing the status patch from SixM PR 240.
 ```
 
 The test copies the supplied executable into a disposable directory, creates a fresh configuration, connects SixM headless clients, exercises moderation and resource controls, checks scheduled backup and restore, and on Unix kills the test child to verify recovery. It never uses the original server directory for data.

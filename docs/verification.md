@@ -1,6 +1,6 @@
 # Preview verification
 
-The first end-to-end pass used Apple Silicon macOS, the release build of SixAdmin and the upstream SixM build 191 server at commit 28f5469c54c106a61714d628d678f08ec5fd928b. The stock headless bot connected over local UDP. The screenshots use disposable test clients and the default resource set.
+The first end-to-end pass used Apple Silicon macOS, the release build of SixAdmin and the upstream SixM build 191 server at commit 28f5469c54c106a61714d628d678f08ec5fd928b. The stock headless bot connected over local UDP. The original screenshots used disposable test clients and the default resource set. The beta 4 README gallery uses simulated data in the production frontend.
 
 | Area | Observed |
 | --- | --- |

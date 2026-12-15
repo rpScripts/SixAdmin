@@ -56,7 +56,7 @@ fn pipe(stream: impl AsyncRead + Unpin + Send + 'static, tx: mpsc::Sender<String
 }
 impl Manager {
     pub fn new(exe: PathBuf, app: &crate::App) -> Result<Self, Box<dyn std::error::Error>> {
-        let db = Connection::open(exe.parent().unwrap().join("sixadmin.sqlite3"))?;
+        let db = Connection::open(&app.db)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS profiles (key TEXT PRIMARY KEY, name TEXT NOT NULL, seconds INTEGER NOT NULL, last INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')")?;
         let mut m = Self {
             users: app.users.clone(),

@@ -1,5 +1,6 @@
 """Isolated installer and server integration test with real SixM headless clients."""
 from http.cookiejar import CookieJar
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -133,6 +134,12 @@ def exercise():
     action("schedule", "04:10")
     action("backup_schedule", "04:10/7", status=400)
     until(lambda s: s["daily"] == "04:10" and s["next"])
+    with closing(sqlite3.connect((root / "sixadmin.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert tables == {"profiles", "visits", "journal", "metrics", "operations", "daily", "preferences"}
+        assert db.execute("SELECT time FROM daily WHERE id=1").fetchone() == ("04:10",)
+    assert resource_db.read_bytes() == original_db
+    print("PASS panel schema and schedule isolated from SixM resource database")
     action("schedule", "")
     until(lambda s: s["next"] is None)
     action("start")
@@ -362,6 +369,14 @@ with tempfile.TemporaryDirectory(prefix="SixAdmin QA ") as temp:
         if changes != 1:
             raise ValueError(field)
     config.write_text(text)
+    # A SixM resource can use the same table name with an incompatible schema.
+    resource_db = root / "data" / "db" / "sixadmin.db"
+    resource_db.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(resource_db)) as db:
+        db.execute("CREATE TABLE daily (score INTEGER)")
+        db.execute("INSERT INTO daily VALUES (42)")
+        db.commit()
+    original_db = resource_db.read_bytes()
     password = secrets.token_urlsafe(32)
     team = {"bridge":{"role":"bridge","password":secrets.token_urlsafe(24)},
             "watch": {"role":"viewer","password":secrets.token_urlsafe(24)},

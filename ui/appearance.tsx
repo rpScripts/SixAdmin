@@ -9,7 +9,9 @@ const fonts = {
 	mono: "ui-monospace, Consolas, monospace",
 	serif: "Georgia, serif",
 };
+const defaults: Theme = { accent: "#02fdfe", font: "system", size: 14 };
 const presets = [
+	["Cyan", defaults.accent],
 	["Ember", "#ff8426"],
 	["Mint", "#66e2bf"],
 	["Sky", "#72c6ff"],
@@ -17,7 +19,6 @@ const presets = [
 	["Rose", "#ff91ae"],
 	["Gold", "#ffd15c"],
 ];
-const defaults: Theme = { accent: "#ff8426", font: "inter", size: 14 };
 export function themeStyle(t: Theme) {
 	return {
 		"--accent": t.accent,

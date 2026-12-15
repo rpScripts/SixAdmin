@@ -8,12 +8,12 @@
 :root {
 	color-scheme: dark;
 	font:
-		14px Inter,
+		14px
 		system-ui,
 		sans-serif;
 	background: #0b0e13;
 	color: #f4f6fb;
-	--accent: #ff8426;
+	--accent: #02fdfe;
 	--line: #303743;
 	--dim: #a6b1c2;
 	--panel: #10141b;

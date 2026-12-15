@@ -129,6 +129,14 @@ finally { Remove-Item Env:SIXADMIN_PASSWORD }
 
 ## Team access
 
+### Optional SixM.cc sign-in
+
+Sign in to [SixM.cc](https://sixm.cc), open **Account → SixM ID** and copy your ID. In the corresponding permanent named account in `SIXADMIN_TEAM`, add a `sixm_id` string alongside `role` and `password`. Verify the ID with its owner before assigning a role. Restart SixAdmin and choose **Sign in with SixM** on the same computer. Confirm the request on SixM.cc. This requires HTTPS access to sixm.cc and a local panel at `http://127.0.0.1:34120/`.
+
+The panel checks the returned ID against the configured team. A mapping can be used once per team and is unavailable for temporary users, the built-in operator or a bridge. A named operator can use it. Password login remains available. The website and panel have independent sessions. Sign out of both on a shared device. Remove the mapping and restart the panel to revoke this login method.
+
+### Local sign-in
+
 By default, sign in as `operator` with `SIXADMIN_PASSWORD`. To add named accounts, provide `SIXADMIN_TEAM` at process startup through your local secret manager. It takes a JSON object keyed by username. Each entry has a `role` and a unique `password` of at least 12 characters. Use 1–32 ASCII letters, numbers, underscores or hyphens for names. The names `operator` and `system` are reserved.
 
 | Role | Server data and actions |

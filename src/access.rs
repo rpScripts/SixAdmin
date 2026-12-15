@@ -19,6 +19,7 @@ pub enum Role {
 pub struct Account {
     pub role: Role,
     password: String,
+    pub sixm_id: Option<String>,
 }
 pub type Team = HashMap<String, Account>;
 
@@ -32,9 +33,21 @@ pub fn team(password: String, extra: &str) -> Result<Team, &'static str> {
         Account {
             role: Role::Operator,
             password,
+            sixm_id: None,
         },
     );
+    let mut ids = std::collections::HashSet::new();
     for (name, user) in &users {
+        if let Some(id) = &user.sixm_id
+            && (user.role == Role::Bridge
+                || !(32..=128).contains(&id.len())
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+                || !ids.insert(id))
+        {
+            return Err("Invalid or duplicate SixM ID");
+        }
         validate(name, user)?;
     }
     Ok(users)
@@ -56,7 +69,8 @@ fn validate(name: &str, user: &Account) -> Result<(), &'static str> {
 
 pub fn temporary(name: &str, raw: &str) -> Result<Account, String> {
     let account: Account = serde_json::from_str(raw).map_err(|_| "Invalid account settings")?;
-    if !matches!(account.role, Role::Moderator | Role::Viewer)
+    if account.sixm_id.is_some()
+        || !matches!(account.role, Role::Moderator | Role::Viewer)
         || matches!(name, "operator" | "system" | "bridge")
     {
         return Err("Use a non-reserved name and a moderator or viewer role.".into());
@@ -80,12 +94,17 @@ impl Login {
         if !bool::from(user.password.as_bytes().ct_eq(password.as_bytes())) {
             return None;
         }
-        Some(Session {
+        Some(Session::new(name, user.role))
+    }
+}
+impl Session {
+    pub fn new(name: String, role: Role) -> Self {
+        Self {
             name,
-            role: user.role,
+            role,
             expires: Instant::now() + Duration::from_secs(8 * 3600),
             cookie: format!("sixadmin={:032x}", rand::random::<u128>()),
-        })
+        }
     }
 }
 #[derive(Clone)]

@@ -5,6 +5,7 @@ mod community;
 mod companion;
 mod settings;
 mod setup;
+mod sixm;
 use access::{Login, Session, Team};
 use axum::Extension;
 mod operations;
@@ -42,6 +43,7 @@ struct App {
     address: String,
     users: Arc<Mutex<Team>>,
     sessions: Arc<Mutex<Vec<Session>>>,
+    flows: Arc<Mutex<Vec<sixm::Flow>>>,
     last_login: Arc<Mutex<Option<Instant>>>,
     events: watch::Receiver<String>,
     tx: mpsc::Sender<Job>,
@@ -98,6 +100,9 @@ async fn login(State(a): State<App>, Json(p): Json<Login>) -> Response {
     let Some(session) = p.verify(&users) else {
         return Code::UNAUTHORIZED.into_response();
     };
+    establish(&a, session)
+}
+fn establish(a: &App, session: Session) -> Response {
     let mut sessions = a.sessions.lock().unwrap();
     sessions.retain(Session::valid);
     if sessions.len() >= 64 {
@@ -228,6 +233,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_else(|| "{}".into()),
         )?)),
         sessions: Default::default(),
+        flows: Default::default(),
         last_login: Default::default(),
         events,
         tx,
@@ -243,6 +249,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/status", get(community::status))
         .route("/api/archive", get(archive::read))
         .route("/login", post(login))
+        .route("/login/sixm", get(sixm::enabled).post(sixm::start))
+        .route("/login/sixm/finish", post(sixm::finish))
         .route(
             "/api/logout",
             post(
@@ -290,6 +298,7 @@ async fn idle_backup_stream_keeps_readers_connected() {
         address: String::new(),
         users: Arc::new(Mutex::new(users)),
         sessions: Arc::new(Mutex::new(vec![session.clone()])),
+        flows: Default::default(),
         last_login: Default::default(),
         events,
         tx: mpsc::channel(1).0,

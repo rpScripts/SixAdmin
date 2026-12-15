@@ -54,6 +54,24 @@ function App() {
 	const [s, update] = useState<Snapshot | null>(null);
 	const [connected, online] = useState(false);
 	const [error, warn] = useState("");
+	const [sixm, enableSixm] = useState(false);
+	const failed = german
+		? "SixM-Anmeldung fehlgeschlagen. Prüfe die Konto-Zuordnung."
+		: "SixM sign-in failed. Check your account mapping.";
+	useEffect(() => {
+		void fetch("/login/sixm")
+			.then((r) => r.json())
+			.then((value) => enableSixm(value === true))
+			.catch(() => enableSixm(false));
+		const match = /^#sixadmin=([a-f0-9]{64})\.([a-zA-Z0-9_-]{43})$/.exec(
+			location.hash,
+		);
+		if (!match) return;
+		history.replaceState(null, "", "/");
+		void post("/login/sixm/finish", { state: match[1], code: match[2] })
+			.then(() => online(true))
+			.catch(() => warn(failed));
+	}, [failed]);
 	useEffect(() => {
 		if (!connected) return;
 		const events = new EventSource("/api/events");
@@ -114,6 +132,25 @@ function App() {
 					}}
 				>
 					<h1>{t("Local sign in")}</h1>
+					{sixm && (
+						<button
+							type="button"
+							onClick={async () => {
+								try {
+									const response = await fetch("/login/sixm", {
+										method: "POST",
+										headers: { "X-SixAdmin": "1" },
+									});
+									if (!response.ok) throw Error();
+									location.assign(await response.json());
+								} catch {
+									warn(failed);
+								}
+							}}
+						>
+							{german ? "Mit SixM anmelden" : "Sign in with SixM"}
+						</button>
+					)}
 					<label>
 						{t("Username")}
 						<input

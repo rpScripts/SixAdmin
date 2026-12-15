@@ -1,6 +1,7 @@
 mod access;
 mod archive;
 mod backup;
+mod claim;
 mod community;
 mod companion;
 mod extensions;
@@ -271,6 +272,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         )
         .route("/api/events", get(events_handler))
+        .route("/api/claim", post(claim::handle))
         .route("/api/action", post(action))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(app.clone(), guard))

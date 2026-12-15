@@ -1,3 +1,4 @@
+import { ClaimServer } from "./claim";
 import { t, german } from "./language";
 import { Server, Publication, Status, Team } from "./server";
 import { Archive } from "./archive";
@@ -389,7 +390,12 @@ function App() {
 					<Server {...panel} />
 				)}
 				{tab === "Team" && operator && <Team {...panel} />}
-				{tab === "Community" && operator && <Publication {...panel} />}
+				{tab === "Community" && operator && (
+					<>
+						{s.username === "operator" && <ClaimServer />}
+						<Publication {...panel} />
+					</>
+				)}
 				{tab === "Players" && <Players {...panel} />}
 				{tab === "Moderation" && <Moderation {...panel} />}
 				{tab === "Appearance" && operator && <Appearance {...panel} />}

@@ -44,6 +44,7 @@ Back up the complete directory while both processes are stopped before upgrading
 - **Appearance** — preview custom accent colors, four typefaces and five text sizes for your team.
 - **Backups** — schedule daily snapshots with optional rotation, create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
 - **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session. Operators can add temporary accounts and grant individual permissions.
+- **Claim server** — expand your public listing on [SixM.cc](https://sixm.cc/servers/), choose **Claim server** and generate a five-minute code. In **Community**, the main operator can check the account and sign after comparing the SixM ID. Use only a code from your own account. The default server key stays local. Select the separate story listing only for a split server. Release the claim under **Account → My servers** before handing over a server.
 - **Community** — optional, read-only page with custom links, logo upload or URL, build, join information and a switch for publishing player names with session durations.
 
 ## Screenshots

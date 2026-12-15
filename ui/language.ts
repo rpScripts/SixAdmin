@@ -1,6 +1,30 @@
 export const german = new URLSearchParams(location.search).get("lang") === "de";
 document.documentElement.lang = german ? "de" : "en";
 const labels: Record<string, string> = {
+	"Claim server": "Server beanspruchen",
+	"Verification code": "Bestätigungscode",
+	Listing: "Listeneintrag",
+	"Main server": "Hauptserver",
+	"Separate story listing": "Separater Story-Eintrag",
+	"Check account": "Konto prüfen",
+	"Confirm and sign": "Bestätigen und signieren",
+	"Already claimed or account changed. Check My servers on SixM.cc.":
+		"Bereits verknüpft oder Konto gewechselt. Prüfe „Meine Server“ auf SixM.cc.",
+	"Expired code or wrong server. Check the listing and get a new code.":
+		"Code abgelaufen oder falscher Server. Prüfe den Eintrag und fordere einen neuen Code an.",
+	"Check sixm-server.key, its file permissions and the default key path.":
+		"Prüfe sixm-server.key, die Dateirechte und den Standardpfad.",
+	"Too many attempts. Try again in a minute.":
+		"Zu viele Versuche. Warte eine Minute.",
+	"Start your server and wait for a fresh public listing before retrying.":
+		"Starte den Server und warte auf einen aktuellen öffentlichen Listeneintrag.",
+	"Could not verify the server. Try again.":
+		"Verifizierung fehlgeschlagen. Versuche es erneut.",
+	"Verified. Open Account → My servers on SixM.cc to manage this server.":
+		"Verifiziert. Unter Konto → Meine Server auf SixM.cc kannst du die Verknüpfung verwalten.",
+	"Unexpected response from SixM.cc.": "Unerwartete Antwort von SixM.cc.",
+	"SixM.cc is unavailable. Try again.":
+		"SixM.cc ist nicht erreichbar. Versuche es erneut.",
 	Overview: "Übersicht",
 	"Publish player names and session durations":
 		"Spielernamen und Sitzungsdauer veröffentlichen",

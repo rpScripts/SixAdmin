@@ -36,7 +36,19 @@ jobs:
         if: runner.os != 'macOS'
         working-directory: upstream
         run: cargo build --locked -p sixm-server
-      - name: Exercise portable installer with real SixM
+      - name: Fetch stock SixM build 192 for native JSON verification
+        if: runner.os != 'macOS'
+        uses: actions/checkout@v7
+        with:
+          repository: traidy2222/sixm
+          ref: 8ec6718187820710f8e29fbfbd236937ed0bab04
+          persist-credentials: false
+          path: upstream-native
+      - name: Build native JSON test server
+        if: runner.os != 'macOS'
+        working-directory: upstream-native
+        run: cargo build --locked -p sixm-server
+      - name: Exercise portable installer with SixM builds 191 and 192
         if: runner.os != 'macOS'
         shell: bash
         run: |
@@ -47,6 +59,7 @@ jobs:
           export TEST_INSTALLER="bundles/SixAdmin-$RUNNER_OS-x64$suffix"
           cp "target/release/sixadmin$suffix" "$TEST_INSTALLER"
           python -u tests/live.py "upstream/target/debug/sixm-server$suffix" --legacy
+          python -u tests/live.py "upstream-native/target/debug/sixm-server$suffix" --native
           cd bundles
           sha256sum SixAdmin-* > "$RUNNER_OS.sha256"
       - name: Save tested installers

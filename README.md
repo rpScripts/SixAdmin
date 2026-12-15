@@ -26,7 +26,7 @@ Setup refuses to replace an existing binary. For updates stop SixM, exit SixAdmi
 
 Start with [server recipes, live controls and recovery](docs/operations.md) or set up [Docker, community status, Discord and webhooks](docs/integrations.md). Choose **Deutsch** at sign-in for German navigation and common controls. Some guidance, errors and server output remain in English.
 
-Back up the complete directory while both processes are stopped before upgrading. The panel adds tables to the existing SQLite file and starts recording console output, player sessions and performance history. Public status, hang recovery, profile cleanup and external integrations are opt-in.
+Back up the complete directory while both processes are stopped before upgrading. Version 0.3 adds console output, player sessions and performance history to [SixAdmin's own SQLite file](#database-isolation). No SixM schema changes are required. Public status, hang recovery, profile cleanup and external integrations are opt-in.
 
 ## What works
 
@@ -167,7 +167,17 @@ SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allow
 
 The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Use the dedicated Players and Server controls for admin grants and updates. Shell commands and direct database operations are unavailable.
 
-Profiles, notes, warnings, sessions, console archives, schedules, appearance and activity records persist in `sixadmin.sqlite3` next to the server. Protect that directory, back it up while stopped and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.
+## Database isolation
+
+SixAdmin stores its tables in `sixadmin.sqlite3` beside `sixm-server` and `server.toml`. It never adds tables to SixM's databases. SixM and its resources can use the same table names in their own files.
+
+| SixAdmin tables | Contents |
+| --- | --- |
+| `profiles`, `visits` | Player history, notes and sessions |
+| `journal`, `metrics` | Console output, warnings and performance samples |
+| `operations`, `daily`, `preferences` | Activity log, restart schedule and panel settings |
+
+Server snapshots include `data/` and exclude `sixadmin.sqlite3`. Back up the panel file separately with SixAdmin stopped. Protect it and plan your own retention policy. The console may contain private messages, addresses and identifiers. Review output before sharing. SixM remains authoritative for bans and invitations.
 
 ## Verify
 

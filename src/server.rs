@@ -1,3 +1,4 @@
+use crate::extensions as ext;
 use crate::{Job, state::*};
 use crate::{access, archive, operations, settings};
 use rusqlite::OptionalExtension;
@@ -16,6 +17,11 @@ use tokio::{
 };
 
 pub struct Manager {
+    build_task: Option<tokio::task::JoinHandle<Option<u64>>>,
+    check_task: Option<tokio::task::JoinHandle<Option<(u64, bool)>>>,
+    joined: std::collections::HashMap<(u32, String), u64>,
+    staged: Option<settings::Settings>,
+    last_run: Option<u64>,
     users: std::sync::Arc<std::sync::Mutex<access::Team>>,
     sessions: std::sync::Arc<std::sync::Mutex<Vec<access::Session>>>,
     exe: PathBuf,
@@ -60,6 +66,11 @@ impl Manager {
         let db = Connection::open(&app.db)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS profiles (key TEXT PRIMARY KEY, name TEXT NOT NULL, seconds INTEGER NOT NULL, last INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')")?;
         let mut m = Self {
+            build_task: Some(tokio::spawn(ext::build(exe.clone()))),
+            check_task: None,
+            joined: Default::default(),
+            staged: None,
+            last_run: None,
             users: app.users.clone(),
             sessions: app.sessions.clone(),
             exe,
@@ -98,6 +109,10 @@ impl Manager {
         m.s.community = pref("community")?
             .and_then(|v| crate::community::Community::parse(&v).ok())
             .unwrap_or_default();
+        m.s.plan = pref("plan")?
+            .and_then(|v| ext::Plan::parse(&v).ok())
+            .unwrap_or_default();
+        m.last_run = pref("update_day")?.and_then(|s| s.parse().ok());
         m.s.cleanup = pref("cleanup")?.as_deref() == Some("on");
         m.s.auto_update = pref("auto_update")?.as_deref() == Some("on");
         m.s.watchdog = pref("watchdog")?.as_deref() == Some("on");
@@ -114,6 +129,8 @@ impl Manager {
     }
     fn settings(&mut self) {
         let root = self.exe.parent().unwrap();
+        self.s.inventory = ext::inventory(root);
+        self.s.admins = ext::admins(root);
         self.s.settings = settings::read(root);
         self.s.name = self
             .s
@@ -217,6 +234,8 @@ impl Manager {
         if let Some(child) = self.child.as_mut() {
             drop(child.stdin.take());
         }
+        self.staged = None;
+        self.s.queued = false;
         self.relaunch = restart;
         self.stop_at = Some(Instant::now());
         self.s.restart = None;
@@ -279,6 +298,7 @@ impl Manager {
     async fn begin_update(&mut self) -> io::Result<()> {
         self.write("restart").await?;
         self.s.updating = true;
+        self.s.log("SixM update: restart requested");
         self.update_at = Some(Instant::now());
         Ok(())
     }
@@ -299,6 +319,64 @@ impl Manager {
             return Err("An update is in progress.".into());
         }
         match a.kind.as_str() {
+            "settings_restart"
+                if running
+                    && self.s.restart.is_none()
+                    && [self.s.next, self.s.backup_next]
+                        .into_iter()
+                        .flatten()
+                        .all(|v| v > now() + 120) =>
+            {
+                let c = serde_json::from_str(&a.value).map_err(|_| "Invalid settings")?;
+                settings::edit(
+                    &std::fs::read_to_string(root.join("server.toml"))
+                        .map_err(|e| e.to_string())?,
+                    &c,
+                )?;
+                self.write("say Server restart in 30 seconds")
+                    .await
+                    .map_err(|e| e.to_string())?;
+                self.staged = Some(c);
+                self.s.queued = true;
+                self.s.restart = Some(now() + 30);
+            }
+            "autostart" if matches!(a.value.as_str(), "on" | "off") && (offline || running) => {
+                let enabled = a.value == "on";
+                ext::toggle(&root, &a.key, enabled)?;
+                self.s.inventory = ext::inventory(&root);
+                if running {
+                    let verb = if enabled { "start" } else { "stop" };
+                    if !self.s.resources.iter().any(|r| r.name == a.key) {
+                        self.write("refresh").await.map_err(|e| e.to_string())?;
+                    }
+                    self.write(&format!("{verb} {}", a.key))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    self.write("resources --json")
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            "admin_revoke"
+                if running && self.s.admins.contains(&a.key) && ext::admin_key(&a.key) =>
+            {
+                self.write(&format!("admin remove {}", a.key))
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            "admin_fluxer" if running && a.key.starts_with("fluxer:") && ext::admin_key(&a.key) => {
+                self.write(&format!("admin add {}", a.key))
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            "check_update" if self.check_task.is_none() && now() >= self.s.release.checked + 15 => {
+                self.check_release()
+            }
+            "plan" => {
+                let plan = ext::Plan::parse(&a.value)?;
+                self.pref("plan", &a.value)?;
+                self.s.plan = plan;
+            }
             "settings" if offline => {
                 let c = serde_json::from_str(&a.value).map_err(|_| "Invalid settings")?;
                 let result = settings::save(&root, c);
@@ -314,10 +392,15 @@ impl Manager {
                 crate::companion::install(&root).map_err(|e| e.to_string())?;
                 self.settings();
             }
-            "world" if running => {
+            "world" | "world_save" if running => {
                 let world: settings::World =
                     serde_json::from_str(&a.value).map_err(|_| "Invalid world settings")?;
-                for line in world.commands()? {
+                let commands = world.commands()?;
+                if a.kind == "world_save" {
+                    settings::persist(&root, &world, &a.key)?;
+                    self.settings();
+                }
+                for line in commands {
                     self.write(&line).await.map_err(|e| e.to_string())?
                 }
                 self.write("world").await.map_err(|e| e.to_string())?;
@@ -414,6 +497,7 @@ impl Manager {
                     .await
                     .map_err(|e| e.to_string())?;
                 self.s.updating = false;
+                self.s.log("SixM update: cancellation requested");
                 self.update_at = None;
             }
             "admin_add" | "admin_remove" | "warn" | "message" if running => {
@@ -547,6 +631,8 @@ impl Manager {
                 }
             }
             "cancel" if self.s.restart.is_some() => {
+                self.staged = None;
+                self.s.queued = false;
                 if self.backup_countdown {
                     self.s.backup_next = self.s.backup_next.map(|at| at + 86400);
                     self.backup_countdown = false;
@@ -637,6 +723,13 @@ impl Manager {
     fn exited(&mut self, success: bool, upgrade: bool) {
         self.s.updating = false;
         self.update_at = None;
+        self.staged = None;
+        self.s.queued = false;
+        self.joined.clear();
+        self.s.durations.clear();
+        if upgrade {
+            self.build_task = Some(tokio::spawn(ext::build(self.exe.clone())));
+        }
         let early = self.s.unconfirmed;
         while let Ok(line) = self.lines.try_recv() {
             self.s.ingest(&line)
@@ -644,6 +737,7 @@ impl Manager {
         self.s.fingerprint = None;
         self.s.invite = None;
         self.s.polled = false;
+        self.s.roster_at = None;
         self.child = None;
         let expected = self.stop_at.take().is_some();
         if early && !expected && !upgrade {
@@ -766,12 +860,81 @@ impl Manager {
         }
         Ok(())
     }
+    fn check_release(&mut self) {
+        self.s.release.checking = true;
+        self.check_task = Some(tokio::spawn(ext::check()));
+        self.s.log("SixM update: checking GitHub release manifest");
+    }
+    async fn maintenance(&mut self, t: u64) -> io::Result<()> {
+        if t.is_multiple_of(2) {
+            self.s.admins = ext::admins(self.exe.parent().unwrap());
+        }
+        if t.is_multiple_of(30) {
+            self.s.inventory = ext::inventory(self.exe.parent().unwrap());
+        }
+        if self.build_task.as_ref().is_some_and(|j| j.is_finished()) {
+            self.s.build = self.build_task.take().unwrap().await.ok().flatten();
+            if let Some(n) = self.s.build {
+                self.s.log(&format!("SixM update: installed build {n}"))
+            }
+        }
+        if self.check_task.as_ref().is_some_and(|j| j.is_finished()) {
+            let result = self.check_task.take().unwrap().await.ok().flatten();
+            self.s.release = ext::Release {
+                checked: t,
+                error: result.is_none(),
+                latest: result.map(|v| v.0),
+                package: result.is_some_and(|v| v.1),
+                checking: false,
+            };
+            self.s.log(&result.map_or_else(
+                || "SixM update: manifest unavailable".to_string(),
+                |(n, _)| format!("SixM update: published build {n}"),
+            ));
+        }
+        let due = self.s.plan.due(t) && self.last_run != Some(t / 86400);
+        let age = t.saturating_sub(self.s.release.checked);
+        if self.check_task.is_none() && ((self.s.plan.notify && age >= 3600) || (due && age >= 300))
+        {
+            self.check_release();
+        }
+        if std::env::var_os("SIXM_SERVER_UPDATE").is_none()
+            && due
+            && age < 300
+            && self.s.release.package
+            && self
+                .s
+                .build
+                .zip(self.s.release.latest)
+                .is_some_and(|(a, b)| b > a)
+            && self.s.status == "Running"
+            && !self.s.unconfirmed
+            && !self.s.updating
+            && self.s.restart.is_none()
+            && (!self.s.plan.empty
+                || (self.s.polled
+                    && self.s.players.is_empty()
+                    && self.s.roster_at.is_some_and(|i| i.elapsed().as_secs() < 4)))
+            && [self.s.next, self.s.backup_next]
+                .into_iter()
+                .flatten()
+                .all(|v| v > t + 120)
+        {
+            self.pref("update_day", &(t / 86400).to_string())
+                .map_err(io::Error::other)?;
+            self.last_run = Some(t / 86400);
+            self.begin_update().await?;
+            self.record("system", "Weekly SixM update", "Requested");
+        }
+        Ok(())
+    }
     async fn tick(&mut self) -> io::Result<()> {
         if self.retry.is_some_and(|at| Instant::now() >= at) {
             self.s.status = "Stopped";
             self.start()?
         }
         let t = now();
+        self.maintenance(t).await?;
         if self.s.cleanup
             && self.s.status == "Stopped"
             && self.child.is_none()
@@ -841,7 +1004,10 @@ impl Manager {
                     && self.warning != Some((at, v))
                 {
                     self.warning = Some((at, v));
-                    if (left == v || left + 1 == v) && !(v == 60 && self.s.restart.is_none()) {
+                    if (left == v || left + 1 == v)
+                        && !(v == 60 && self.s.restart.is_none())
+                        && !(self.s.queued && v == 30)
+                    {
                         self.write(&format!("say Server restart in {left} seconds"))
                             .await?;
                     }
@@ -954,7 +1120,23 @@ impl Manager {
         }
         if self.s.status == "Running" {
             if !self.backup_countdown && self.s.restart.is_some_and(|at| at <= t) {
-                self.stop(true)?;
+                if let Some(c) = self.staged.take() {
+                    self.s.queued = false;
+                    if let Err(e) = settings::save(self.exe.parent().unwrap(), c) {
+                        self.s.restart = None;
+                        self.s.log(&e);
+                        self.record("system", "Settings restart", "Cancelled");
+                        self.write("say Settings restart cancelled").await?;
+                        return Ok(());
+                    }
+                    if let Err(e) = self.stop(true) {
+                        self.s.restart = None;
+                        settings::finish(self.exe.parent().unwrap(), true)?;
+                        return Err(e);
+                    }
+                } else {
+                    self.stop(true)?;
+                }
                 self.record("system", "Timed restart", "Started");
                 return Ok(());
             }
@@ -1003,6 +1185,20 @@ impl Manager {
             if let Err(e) = self.recorder.flush(&self.db, &self.s, now()) {
                 self.s.log(&format!("Log archive unavailable: {e}"))
             }
+            let at = now();
+            self.joined
+                .retain(|(id, k), _| self.s.players.iter().any(|p| p.id == *id && p.key == *k));
+            self.s.durations = self
+                .s
+                .players
+                .iter()
+                .map(|p| {
+                    (
+                        p.id,
+                        at.saturating_sub(*self.joined.entry((p.id, p.key.clone())).or_insert(at)),
+                    )
+                })
+                .collect();
             publish.send_replace(crate::community::publish(&self.s));
             updates.send_replace(serde_json::to_string(&self.s).unwrap());
         }

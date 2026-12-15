@@ -146,7 +146,7 @@ fn replace(item: &mut Item, mut value: Value) {
     }
     *item = Item::Value(value);
 }
-fn edit(raw: &str, c: Settings) -> Result<String, String> {
+pub fn edit(raw: &str, c: &Settings) -> Result<String, String> {
     if digest(raw) != c.revision {
         return Err("Settings changed on disk. Reload before saving.".into());
     }
@@ -171,11 +171,11 @@ fn edit(raw: &str, c: Settings) -> Result<String, String> {
         .parse::<DocumentMut>()
         .map_err(|_| "Invalid server.toml")?;
     for (key, value) in [
-        ("who", Value::from(c.who)),
+        ("who", Value::from(c.who.as_str())),
         ("max_players", c.slots.into()),
-        ("welcome", c.welcome.into()),
-        ("time", c.world.time.into()),
-        ("weather", c.world.weather.into()),
+        ("welcome", c.welcome.as_str().into()),
+        ("time", c.world.time.as_str().into()),
+        ("weather", c.world.weather.as_str().into()),
         ("ambient", c.world.ambient.into()),
         ("traffic", c.world.traffic.into()),
         ("people", c.world.people.into()),
@@ -188,11 +188,14 @@ fn edit(raw: &str, c: Settings) -> Result<String, String> {
     if !doc["list"].is_table() {
         return Err("Use a [list] table for listing settings.".into());
     }
-    replace(&mut doc["list"]["name"], c.name.into());
-    replace(&mut doc["list"]["description"], c.description.into());
+    replace(&mut doc["list"]["name"], c.name.as_str().into());
+    replace(
+        &mut doc["list"]["description"],
+        c.description.as_str().into(),
+    );
     replace(
         &mut doc["list"]["tags"],
-        Value::Array(c.tags.into_iter().collect::<Array>()),
+        Value::Array(c.tags.iter().map(String::as_str).collect::<Array>()),
     );
     let out = doc.to_string();
     out.parse::<toml::Table>()
@@ -225,7 +228,7 @@ pub fn save(root: &Path, c: Settings) -> Result<(), String> {
         );
     }
     let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let out = edit(&raw, c)?;
+    let out = edit(&raw, &c)?;
     let write = || -> io::Result<()> {
         let backup = root.join(format!(".sixadmin-{}.toml", digest(&raw)));
         if !backup.exists() {
@@ -278,6 +281,35 @@ pub fn finish(root: &Path, rollback: bool) -> io::Result<()> {
     }
     fs::remove_file(marker)
 }
+pub fn preserve(path: &Path, raw: &str, out: &str) -> io::Result<()> {
+    if path.is_symlink() {
+        return Err(io::Error::other("Links unsupported"));
+    }
+    let copy = path.with_file_name(format!(".sixadmin-{}.bak", digest(raw)));
+    if !copy.exists() {
+        let mut f = fs::File::create_new(&copy)?;
+        f.set_permissions(fs::metadata(path)?.permissions())?;
+        f.write_all(raw.as_bytes())?;
+        f.sync_all()?;
+    }
+    if copy.is_symlink() || fs::read_to_string(copy)? != raw || fs::read_to_string(path)? != raw {
+        return Err(io::Error::other("File changed"));
+    }
+    atomic(path, out)
+}
+pub fn persist(root: &Path, world: &World, revision: &str) -> Result<(), String> {
+    let path = root.join("server.toml");
+    let raw = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    if pending(root) || digest(&raw) != revision {
+        return Err("Reload settings first".into());
+    }
+    let mut doc = raw.parse::<DocumentMut>().map_err(|_| "Invalid settings")?;
+    for (key, v) in [("traffic", world.traffic), ("people", world.people)] {
+        replace(&mut doc[key], v.into())
+    }
+    preserve(&path, &raw, &doc.to_string()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

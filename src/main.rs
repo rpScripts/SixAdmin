@@ -3,6 +3,7 @@ mod archive;
 mod backup;
 mod community;
 mod companion;
+mod extensions;
 mod settings;
 mod setup;
 mod sixm;
@@ -76,7 +77,7 @@ async fn guard(State(app): State<App>, mut req: Request, next: Next) -> Response
         .insert("cache-control", "no-store".parse().unwrap());
     r.headers_mut().insert(
         "content-security-policy",
-        "default-src 'self'; img-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+        "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
             .parse()
             .unwrap(),
     );

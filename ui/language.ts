@@ -2,6 +2,48 @@ export const german = new URLSearchParams(location.search).get("lang") === "de";
 document.documentElement.lang = german ? "de" : "en";
 const labels: Record<string, string> = {
 	Overview: "Übersicht",
+	"Publish player names and session durations":
+		"Spielernamen und Sitzungsdauer veröffentlichen",
+	"Live chat": "Live-Chat",
+	"Search chat": "Chat durchsuchen",
+	"Update available": "Update verfügbar",
+	"Not checked": "Noch nicht geprüft",
+	"Checking…": "Prüfe…",
+	"Release check failed": "Prüfung fehlgeschlagen",
+
+	Published: "Veröffentlicht",
+	"Up to date": "Aktuell",
+	"Installed build unknown": "Installierte Version unbekannt",
+	"No server package for this platform": "Kein Serverpaket für diese Plattform",
+	"Weekly updates": "Wöchentliche Updates",
+	"Check without restart": "Ohne Neustart prüfen",
+	"Check GitHub hourly and notify in sidebar":
+		"GitHub stündlich prüfen und in der Seitenleiste benachrichtigen",
+	"Install newer server builds automatically":
+		"Neuere Serverversionen automatisch installieren",
+	"Wait for an empty server until midnight UTC":
+		"Bis Mitternacht UTC auf einen leeren Server warten",
+	"Checks GitHub every five minutes from the scheduled time until restart or midnight UTC.":
+		"Prüft GitHub ab dem Termin alle fünf Minuten bis zum Neustart oder bis Mitternacht UTC.",
+	"Daily restart updates are also enabled in Operations and run independently.":
+		"Updates bei täglichen Neustarts sind ebenfalls aktiv und laufen unabhängig davon.",
+	"Update log": "Updateprotokoll",
+	"Upload logo": "Logo hochladen",
+	"Add link": "Link hinzufügen",
+	Label: "Beschriftung",
+	"Change resource.toml and apply immediately if running.":
+		"Ändert resource.toml und übernimmt die Änderung bei laufendem Server sofort.",
+	"Save and restart in 30 seconds?":
+		"Speichern und in 30 Sekunden neu starten?",
+	"Saving announces a restart in 30 seconds.":
+		"Beim Speichern wird ein Neustart in 30 Sekunden angekündigt.",
+	"Settings restart queued": "Neustart für die neuen Einstellungen geplant",
+	"Apply and save traffic and pedestrians":
+		"Anwenden und Verkehrs- und Fußgängerdichte speichern",
+	"SixM disconnects players after 30 seconds, even when current. Only signed releases are installed.":
+		"SixM trennt Spieler nach 30 Sekunden, auch wenn die Version aktuell ist. Nur signierte Updates werden installiert.",
+	"Matched by display name. Verify the current player before acting.":
+		"Zuordnung über den Anzeigenamen. Prüfe den aktuellen Spieler vor der Aktion.",
 	"Permanent accounts use SIXADMIN_TEAM. Temporary access ends when SixAdmin exits. Revoking access signs the account out immediately.":
 		"Dauerhafte Konten kommen aus SIXADMIN_TEAM. Befristeter Zugang endet beim Schließen von SixAdmin. Ein Entzug meldet alle Sitzungen des Kontos sofort ab.",
 	Role: "Rolle",

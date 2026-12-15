@@ -1,13 +1,6 @@
 import { t } from "./language";
 import { useEffect, useState } from "react";
-import {
-	Copy,
-	Globe,
-	CloudSun,
-	Download,
-	ShieldCheck,
-	Radio,
-} from "lucide-react";
+import { Copy, Globe, CloudSun, ShieldCheck, Radio } from "lucide-react";
 import { type Panel, type Snapshot, duration } from "./model";
 
 export type World = {
@@ -35,6 +28,7 @@ export type Community = {
 	discord: string;
 	address: string;
 	logo: string;
+	links: [string, string][];
 	invite: boolean;
 	names: boolean;
 };
@@ -153,7 +147,15 @@ function Editor({ s, send, ask, initial }: Panel & { initial: Settings }) {
 				{t("Server settings")}
 				<small>server.toml</small>
 			</h2>
-			{!offline && <p>{t("Stop SixM to edit startup settings.")}</p>}
+			{s.status === "Running" && (
+				<p>
+					{t(
+						s.queued
+							? "Settings restart queued"
+							: "Saving announces a restart in 30 seconds.",
+					)}
+				</p>
+			)}
 			{s.unconfirmed && (
 				<div className="row">
 					<p>
@@ -176,7 +178,11 @@ function Editor({ s, send, ask, initial }: Panel & { initial: Settings }) {
 					e.preventDefault();
 					if (
 						(await ask({
-							title: t("Save server settings?"),
+							title: t(
+								offline
+									? "Save server settings?"
+									: "Save and restart in 30 seconds?",
+							),
 							description: t(
 								"A local backup will be kept. Friends and everyone allow connections from outside your home. Everyone also lists the server publicly.",
 							),
@@ -184,7 +190,7 @@ function Editor({ s, send, ask, initial }: Panel & { initial: Settings }) {
 						})) !== null
 					)
 						await send(
-							"settings",
+							offline ? "settings" : "settings_restart",
 							JSON.stringify({
 								...cfg,
 								tags: tags
@@ -195,7 +201,13 @@ function Editor({ s, send, ask, initial }: Panel & { initial: Settings }) {
 						);
 				}}
 			>
-				<fieldset disabled={!offline || s.unconfirmed}>
+				<fieldset
+					disabled={
+						(!offline &&
+							(s.status !== "Running" || !!s.restart || s.updating)) ||
+						s.unconfirmed
+					}
+				>
 					<div className="actions">
 						{t("Templates")}
 						{(["Home", "Friends", "Public"] as const).map((name, i) => (
@@ -317,6 +329,20 @@ export function Server(panel: Panel) {
 						>
 							{t("Apply live")}
 						</button>
+						{operator && s.settings && (
+							<button
+								type="button"
+								onClick={() =>
+									send(
+										"world_save",
+										JSON.stringify(world),
+										s.settings?.revision,
+									).then(setSent)
+								}
+							>
+								{t("Apply and save traffic and pedestrians")}
+							</button>
+						)}
 						{sent && (
 							<small>
 								{t("Commands sent. Check the console for results.")}
@@ -368,47 +394,7 @@ export function Server(panel: Panel) {
 				))}
 			{operator && (
 				<section className="card list">
-					<h2>
-						<Download />
-						SixM updates
-					</h2>
-					<p>
-						SixM checks for a signed release during a 30-second restart. Players
-						disconnect even if the build is current. Follow progress in Console.
-						Configure automatic updates in Operations.
-					</p>
-					<div className="actions">
-						{s.updating ? (
-							<button type="button" onClick={() => send("cancel_update")}>
-								{t("Cancel update")}
-							</button>
-						) : (
-							<button
-								type="button"
-								disabled={!live || !!s.restart}
-								onClick={async () => {
-									if (
-										(await ask({
-											title: "Check and restart?",
-											description:
-												"A compatible signed update will replace the server program. SixM keeps the previous build.",
-											action: t("Check and restart"),
-										})) !== null
-									)
-										await send("update");
-								}}
-							>
-								{t("Check and restart")}
-							</button>
-						)}
-						<a
-							href="https://github.com/traidy2222/sixm/releases/latest"
-							target="_blank"
-							rel="noreferrer"
-						>
-							{t("Release notes")}
-						</a>
-					</div>
+					<h2>SixAdmin companion</h2>
 					<div className="row">
 						<div>
 							SixAdmin companion
@@ -559,6 +545,32 @@ export function Team({ s, send, ask }: Panel) {
 }
 export function Publication({ s, send, ask }: Panel) {
 	const [draft, set] = useState(s.community);
+	const [error, fail] = useState("");
+	async function upload(file: File) {
+		fail("");
+		try {
+			if (
+				file.size > 5000000 ||
+				!["image/png", "image/jpeg", "image/webp"].includes(file.type)
+			)
+				throw Error();
+			const img = await createImageBitmap(file);
+			const canvas = document.createElement("canvas");
+			const ratio = Math.min(1, 112 / Math.max(img.width, img.height));
+			canvas.width = Math.max(1, Math.round(img.width * ratio));
+			canvas.height = Math.max(1, Math.round(img.height * ratio));
+			canvas
+				.getContext("2d")
+				?.drawImage(img, 0, 0, canvas.width, canvas.height);
+			img.close();
+			const logo = canvas.toDataURL();
+			if (logo.length > 65536) throw Error();
+			set((old) => ({ ...old, logo }));
+			mark(false);
+		} catch {
+			fail("PNG, JPEG or WebP · max 5 MB");
+		}
+	}
 	const [saved, mark] = useState(false);
 	function patch(value: Partial<Community>) {
 		mark(false);
@@ -591,13 +603,83 @@ export function Publication({ s, send, ask }: Panel) {
 							][i],
 						)}
 						<input
-							value={draft[key]}
+							value={
+								key === "logo" && draft.logo.startsWith("data:")
+									? ""
+									: draft[key]
+							}
 							type={i >= 2 && i <= 4 ? "url" : "text"}
 							onChange={(e) => patch({ [key]: e.target.value })}
 						/>
 					</label>
 				))}
 			</div>
+			<label>
+				{t("Upload logo")}
+				<input
+					type="file"
+					accept="image/png,image/jpeg,image/webp"
+					onChange={(e) => {
+						const f = e.target.files?.[0];
+						if (f) void upload(f);
+					}}
+				/>
+			</label>
+			{error && <p role="alert">{error}</p>}
+			{draft.logo.startsWith("data:") && (
+				<div className="actions">
+					<img width="72" alt="Logo" src={draft.logo} />
+					<button type="button" onClick={() => patch({ logo: "" })}>
+						{t("Remove")}
+					</button>
+				</div>
+			)}
+			{draft.links.map(([label, url], i) => (
+				<div className="fields" key={String(i)}>
+					<label>
+						{t("Label")}
+						<input
+							value={label}
+							onChange={(e) =>
+								patch({
+									links: draft.links.map((v, j) =>
+										i === j ? [e.target.value, url] : v,
+									),
+								})
+							}
+						/>
+					</label>
+					<label>
+						HTTPS
+						<input
+							type="url"
+							value={url}
+							onChange={(e) =>
+								patch({
+									links: draft.links.map((v, j) =>
+										i === j ? [label, e.target.value] : v,
+									),
+								})
+							}
+						/>
+					</label>
+					<button
+						type="button"
+						onClick={() =>
+							patch({ links: draft.links.filter((_, j) => i !== j) })
+						}
+					>
+						{t("Remove")}
+					</button>
+				</div>
+			))}
+			<button
+				type="button"
+				disabled={draft.links.length >= 12}
+				onClick={() => patch({ links: [...draft.links, ["", ""]] })}
+			>
+				+ {t("Add link")}
+			</button>
 			{(["enabled", "names", "invite"] as const).map((key, i) => (
 				<label className="check" key={key}>
 					<input
@@ -608,7 +690,7 @@ export function Publication({ s, send, ask }: Panel) {
 					{t(
 						[
 							"Enable public page and JSON",
-							"Publish player names",
+							"Publish player names and session durations",
 							"Publish invite code and fingerprint",
 						][i],
 					)}
@@ -655,6 +737,8 @@ type Public = Pick<
 	Omit<Community, "names" | "enabled" | "invite"> & {
 		description: string;
 		players: string[];
+		build: number | null;
+		durations: number[];
 		online: number;
 	};
 export function Status() {
@@ -687,14 +771,21 @@ export function Status() {
 			<p>{s.tagline}</p>
 			<section className="card list">
 				<small className={s.status === "Running" ? "good" : ""}>
-					● {t(s.status)} · {duration(s.uptime)}
+					● {t(s.status)} · {duration(s.uptime)}{" "}
+					{s.build && " · Build " + s.build}
 				</small>
 				<h1>{s.name}</h1>
 				<p>{s.description}</p>
 				<h2>
 					{s.online} / {s.slots ?? "—"} players
 				</h2>
-				{s.players.length > 0 && <p>{s.players.join(" · ")}</p>}
+				{s.players.length > 0 && (
+					<p>
+						{s.players
+							.map((name, i) => name + " (" + duration(s.durations[i]) + ")")
+							.join(" · ")}
+					</p>
+				)}
 				{s.address && <CopyField title={t("Join address")} value={s.address} />}
 				{s.invite && <CopyField title={t("Invite code")} value={s.invite} />}
 				{s.fingerprint && (
@@ -702,6 +793,11 @@ export function Status() {
 				)}
 			</section>
 			<div className="actions">
+				{s.links.map(([l, u], i) => (
+					<a key={l + String(i)} rel="noreferrer" href={u}>
+						{l} ↗
+					</a>
+				))}
 				{s.website && (
 					<a rel="noreferrer" href={s.website}>
 						Website ↗

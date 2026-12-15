@@ -1,7 +1,14 @@
 import { t, german } from "./language";
 import { Server, Publication, Status, Team } from "./server";
 import { Archive } from "./archive";
-import { Settings, Radio, UserCog } from "lucide-react";
+import { Admins, Chat, Updates, available } from "./extensions";
+import {
+	MessageSquare,
+	Download,
+	Settings,
+	Radio,
+	UserCog,
+} from "lucide-react";
 import { useQuestion } from "./dialog";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -32,6 +39,9 @@ import "./style.css";
 const tabs = {
 	Overview: House,
 	Console: Terminal,
+	Chat: MessageSquare,
+	Admins: ShieldCheck,
+	Updates: Download,
 	Players: Users,
 	Moderation: ShieldCheck,
 	Resources: Puzzle,
@@ -207,6 +217,12 @@ function App() {
 							>
 								<Icon />
 								{t(name)}
+								{name === "Updates" && available(s) && (
+									<strong className="good" title={t("Update available")}>
+										{" "}
+										↑ {s.release.latest}
+									</strong>
+								)}
 							</button>
 						))}
 				</nav>
@@ -354,6 +370,9 @@ function App() {
 					</div>
 				)}
 				<h1>{t(tab)}</h1>
+				{operator && tab === "Chat" && <Chat {...panel} />}
+				{operator && tab === "Admins" && <Admins {...panel} />}
+				{operator && tab === "Updates" && <Updates {...panel} />}
 				{tab === "Overview" && (
 					<>
 						<Overview s={s} />

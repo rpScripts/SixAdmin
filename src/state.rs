@@ -11,6 +11,15 @@ pub struct Action {
 }
 #[derive(Default, Serialize)]
 pub struct Snapshot {
+    pub build: Option<u64>,
+    pub release: crate::extensions::Release,
+    pub plan: crate::extensions::Plan,
+    pub inventory: std::collections::BTreeMap<String, Option<bool>>,
+    pub admins: Vec<String>,
+    pub durations: std::collections::BTreeMap<u32, u64>,
+    pub chat: VecDeque<(u64, String)>,
+    pub update_log: VecDeque<(u64, String)>,
+    pub queued: bool,
     pub settings: Option<crate::settings::Settings>,
     pub unconfirmed: bool,
     pub community: crate::community::Community,
@@ -27,6 +36,8 @@ pub struct Snapshot {
     pub companion: bool,
     #[serde(skip)]
     pub polled: bool,
+    #[serde(skip)]
+    pub roster_at: Option<std::time::Instant>,
     #[serde(skip)]
     pub heartbeat: Option<std::time::Instant>,
     pub appearance: crate::preferences::Appearance,
@@ -131,6 +142,20 @@ impl Snapshot {
                 .take(640)
                 .collect(),
         ));
+        let row = self.logs.back().unwrap();
+        let body = STAMP.replace(&row.1, "");
+        if body.starts_with("[chat]") {
+            self.chat.push_back(row.clone());
+            if self.chat.len() > 200 {
+                self.chat.pop_front();
+            }
+        }
+        if self.updating || body.starts_with("[update]") || body.starts_with("SixM update") {
+            self.update_log.push_back(row.clone());
+            if self.update_log.len() > 100 {
+                self.update_log.pop_front();
+            }
+        }
     }
     pub fn ingest(&mut self, line: &str) {
         let body = STAMP.replace(line, "");
@@ -174,10 +199,12 @@ impl Snapshot {
                         .all(|p| p.key.len() == 8 && p.key.bytes().all(|b| b.is_ascii_hexdigit()))
                 {
                     self.heartbeat = Some(std::time::Instant::now());
+                    self.roster_at = self.heartbeat;
                     self.polled = true;
                     self.players = players;
                     self.native_players = true;
                 } else {
+                    self.roster_at = None;
                     self.players.clear();
                     self.native_players = false;
                     self.log("Invalid player status");
@@ -209,9 +236,11 @@ impl Snapshot {
             self.native_players = false;
             if let Some(players) = roster(&body) {
                 self.heartbeat = Some(std::time::Instant::now());
+                self.roster_at = self.heartbeat;
                 self.polled = true;
                 self.players = players;
             } else {
+                self.roster_at = None;
                 self.players.clear();
                 self.log("Could not read the SixM roster.")
             }

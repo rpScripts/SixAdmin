@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 #[derive(Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Community {
+    #[serde(default)]
+    links: Vec<(String, String)>,
     enabled: bool,
     brand: String,
     tagline: String,
@@ -18,18 +20,35 @@ pub struct Community {
 impl Community {
     pub fn parse(raw: &str) -> Result<Self, String> {
         let c: Self = serde_json::from_str(raw).map_err(|_| "Invalid community settings")?;
-        if c.brand.len() > 100
+        let upload = c
+            .logo
+            .strip_prefix("data:image/png;base64,")
+            .is_some_and(|s| {
+                s.starts_with("iVBORw0KGgo")
+                    && s.len() <= 65536
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+            });
+        if c.links.len() > 12
+            || c.links
+                .iter()
+                .any(|(l, u)| l.trim().is_empty() || l.len() > 64 || u.is_empty())
+            || c.brand.len() > 100
             || c.tagline.len() > 300
-            || [&c.website, &c.discord, &c.logo].into_iter().any(|url| {
-                !url.is_empty()
-                    && (!url.starts_with("https://")
-                        || url.len() > 500
-                        || url
-                            .parse::<axum::http::Uri>()
-                            .ok()
-                            .and_then(|u| u.host().map(String::from))
-                            .is_none())
-            })
+            || [&c.website, &c.discord]
+                .into_iter()
+                .chain((!upload).then_some(&c.logo))
+                .chain(c.links.iter().map(|(_, u)| u))
+                .any(|url| {
+                    !url.is_empty()
+                        && (!url.starts_with("https://")
+                            || url.len() > 500
+                            || url
+                                .parse::<axum::http::Uri>()
+                                .ok()
+                                .and_then(|u| u.host().map(String::from))
+                                .is_none())
+                })
             || c.address.len() > 260
             || !c
                 .address
@@ -69,14 +88,16 @@ pub fn publish(s: &Snapshot) -> Option<Value> {
             .as_ref()
             .is_some_and(|v| matches!(v.who.as_str(), "friends" | "everyone"));
     Some(json!({
-        "brand":c.brand, "tagline":c.tagline, "website":c.website, "discord":c.discord,
-        "logo":c.logo, "address":c.address, "name":s.name,
-        "description":s.settings.as_ref().map(|v|&v.description),
-        "online":s.players.len(), "status":s.status, "slots":s.slots, "uptime":s.uptime,
-        "invite":if share&&live{s.invite.as_deref()}else{None},
-        "fingerprint":if live&&(share||!c.address.is_empty()){s.fingerprint.as_deref()}else{None},
-        "players":s.players.iter().filter(|_|c.names&&live).map(|p|&p.name).collect::<Vec<_>>()
-    }))
+           "build":s.build,"links":c.links,
+    "durations":s.players.iter().filter(|_|c.names&&live).map(|p|s.durations.get(&p.id).copied().unwrap_or_default()).collect::<Vec<_>>(),
+    "brand":c.brand, "tagline":c.tagline, "website":c.website, "discord":c.discord,
+           "logo":c.logo, "address":c.address, "name":s.name,
+           "description":s.settings.as_ref().map(|v|&v.description),
+           "online":s.players.len(), "status":s.status, "slots":s.slots, "uptime":s.uptime,
+           "invite":if share&&live{s.invite.as_deref()}else{None},
+           "fingerprint":if live&&(share||!c.address.is_empty()){s.fingerprint.as_deref()}else{None},
+           "players":s.players.iter().filter(|_|c.names&&live).map(|p|&p.name).collect::<Vec<_>>()
+       }))
 }
 pub async fn status(State(app): State<App>) -> Result<Json<Value>, StatusCode> {
     app.public
@@ -88,6 +109,16 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>, StatusCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_links() {
+        let mut c = Community::default();
+        c.links.push(("Docs".into(), "javascript:alert(1)".into()));
+        assert!(Community::parse(&serde_json::to_string(&c).unwrap()).is_err());
+        c.links = vec![("Docs".into(), "https://example.org".into()); 12];
+        assert!(Community::parse(&serde_json::to_string(&c).unwrap()).is_ok());
+        c.links.push(c.links[0].clone());
+        assert!(Community::parse(&serde_json::to_string(&c).unwrap()).is_err());
+    }
     #[test]
     fn private_by_default() {
         let mut s = Snapshot {

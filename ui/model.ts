@@ -7,6 +7,21 @@ export type Theme = {
 	size: number;
 };
 export type Snapshot = {
+	build: number | null;
+	queued: boolean;
+	inventory?: Record<string, boolean | null>;
+	admins: string[];
+	durations: Record<number, number>;
+	chat: [number, string][];
+	update_log: [number, string][];
+	plan: { notify: boolean; empty: boolean; days: number[]; time: string };
+	release: {
+		checked: number;
+		error: boolean;
+		checking: boolean;
+		package: boolean;
+		latest: number | null;
+	};
 	settings: Settings | null;
 	community: Community;
 	unconfirmed: boolean;

@@ -31,17 +31,20 @@ Back up the complete directory while both processes are stopped before upgrading
 ## What works
 
 - **Overview** — process CPU, resident memory, uptime, player count and selectable one- and five-minute charts for players, CPU and memory. Operators also see host load, disk space and historical charts for 24 hours, 7 days and 30 days. CPU is per core and can exceed 100%.
-- **Server** — edit listing and startup settings offline with rollback, change live time, weather, traffic, pedestrians and reach, install the F3 companion and request a signed SixM update check.
+- **Server** — edit listing and startup settings offline or with a 30-second restart and rollback, change live time, weather, traffic, pedestrians and reach, install the F3 companion and save traffic and pedestrian density for startup.
+- **Updates** — compare installed and published builds without restarting, opt into hourly checks, schedule weekly updates and inspect the update log.
+- **Admins** — review saved game administrators, grant access and revoke listed keys.
+- **Chat** — search recent live messages and confirm moderation actions against the current roster.
 - **Server control** — start, stop, restart immediately or after a delay up to 24 hours, cancel a timer and retry unexpected nonzero exits up to three times. A minute of uptime resets the retry counter.
 - **Console** — live output, pause, resume, filter and clear the local view. Recall commands with Up and Down. Operators can search the persistent archive. The supervisor retains the latest 200 lines in memory, truncated to 640 characters each.
-- **Players** — inspect current players, kick, ban, invite, search saved profiles, review sessions, add private notes and change in-game admin rights. The companion adds private messages and recorded warnings. Playtime is sampled. Short keys may change or collide and are unsuitable for identity verification.
+- **Players** — inspect current players and session durations, kick, ban, invite, search saved profiles, review sessions, add private notes and change in-game admin rights. The companion adds private messages and recorded warnings. Playtime is sampled. Short keys may change or collide and are unsuitable for identity verification.
 - **Moderation** — announcements, ban lists, unban by record number, whitelist controls, invitations and recent refusals. Enabling the whitelist invites everyone currently connected.
-- **Resources** — find, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
+- **Resources** — list installed resources, toggle manifest autostart, start, stop and restart individual resources. See versions and Luau memory reported by SixM.
 - **Operations** — schedule up to 12 daily restarts in UTC, optionally install signed SixM updates, see the next run in local time and filter the latest 100 activity records by account, action or outcome.
 - **Appearance** — preview custom accent colors, four typefaces and five text sizes for your team.
 - **Backups** — schedule daily snapshots with optional rotation, create and verify offline snapshots, restore server data or return to the automatic pre-restore copy.
 - **Team access** — sign in as an operator, moderator or read-only viewer. Each login gets an independent session. Operators can add temporary accounts and grant individual permissions.
-- **Community** — optional, read-only page with community links, logo URL, join information and an independent switch for publishing player names.
+- **Community** — optional, read-only page with custom links, logo upload or URL, build, join information and a switch for publishing player names with session durations.
 
 ## Screenshots
 
@@ -177,7 +180,7 @@ The activity log records operator requests processed by the supervisor and lifec
 
 Use a trusted, single-user host and local browser. The native HTTP listener binds to IPv4 loopback. The Compose example publishes the panel to host loopback. Keep all administration routes private. See the [public route allowlist](docs/integrations.md#public-status) before configuring a proxy. Cookies are host-scoped across ports. Only run trusted local services, server binaries and resources. Use separate browser profiles and avoid sharing accounts.
 
-SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. The SixM updater runs on **Check and restart** and on eligible daily restarts with automatic updates enabled. Scheduled messages use the chat resource. One-off timers live only in memory.
+SixAdmin launches SixM in its own directory, reads stdout/stderr and sends allowlisted commands over stdin. Status is streamed over server-sent events. A command acknowledgement means it was sent. Check the console for the actual SixM result. The **Native JSON** indicator appears with the proposed [SixM status commands](https://github.com/traidy2222/sixm/pull/240). These report players and resources over the same console. Stock build 191 uses English console output, which can change across builds. Both modes poll and may lag. Player selection checks the most recent ID and short key, but SixM can change between sampling and execution. Check the current target. Ordinary restarts relaunch the same executable. The SixM updater runs on **Check and restart** and on eligible weekly or daily restarts with automatic updates enabled. Scheduled messages use the chat resource. One-off timers live only in memory.
 
 The console accepts `help`, `rules`, `world`, `who`, `check`, `refresh`, `admin`, `say`, `announce`, `bans [after]`, `unban <number>`, `whitelist [on|off|refused|<after>|remove <number>]` and `start|stop|restart|ensure <resource>`. Use Players for kicks, bans and invitations. The panel answers `players` and `resources` from its latest snapshot. Use the dedicated Players and Server controls for admin grants and updates. Shell commands and direct database operations are unavailable.
 

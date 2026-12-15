@@ -130,6 +130,13 @@ impl Session {
         }
         if self.role != Role::Operator {
             for field in [
+                "admins",
+                "plan",
+                "release",
+                "update_log",
+                "chat",
+                "durations",
+                "inventory",
                 "community",
                 "settings",
                 "grants",

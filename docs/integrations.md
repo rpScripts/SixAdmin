@@ -4,10 +4,10 @@ All integrations are off by default. SixAdmin works locally without Discord, Pyt
 
 ## Public status
 
-Set your community details in **Community**. The optional logo is loaded from an HTTPS URL in each visitor's browser. Use a host you control. Enable the page and visit [the local status page](http://127.0.0.1:34120/status). The page polls every ten seconds. Check [the JSON response](http://127.0.0.1:34120/api/status) before publishing. The API returns 404 while disabled. The page shell can still load.
+Set your community details in **Community**. Upload a PNG, JPEG or WebP up to 5 MB. The browser resizes it to at most 112 pixels and saves a PNG in the panel preferences. Alternatively use an HTTPS URL you control. Add up to twelve custom HTTPS links. Enable the page and visit [the local status page](http://127.0.0.1:34120/status). The page polls every ten seconds. Check [the JSON response](http://127.0.0.1:34120/api/status) before publishing. The API returns 404 while disabled. The page shell can still load.
 
-- The name, description, player count, capacity, state, uptime and configured branding become public.
-- Publishing names and the invite code are separate choices. The code requires compatible discovery settings. A configured public join address or published invite also shares the certificate fingerprint while running. Only publish access details intended for everyone. A visible fingerprint can be used to derive the invite code.
+- The name, description, player count, capacity, state, uptime, detected build and configured branding become public.
+- Publishing names with sampled session durations and publishing the invite code are separate choices. The code requires compatible discovery settings. A configured public join address or published invite also shares the certificate fingerprint while running. Only publish access details intended for everyone. A visible fingerprint can be used to derive the invite code.
 - A GET to `/health` returns the panel version and availability. Game state comes from the status API.
 - Enabling the page leaves the private listener local. For remote visitors, use a **dedicated HTTPS hostname** with an exact route allowlist for GET requests. Keep the operator panel on loopback. Do not forward credentials or expose any other endpoints.
 

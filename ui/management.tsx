@@ -1,7 +1,7 @@
 import { t } from "./language";
 import { Profiles } from "./archive";
 import { useState } from "react";
-import type { Panel, Player } from "./model";
+import { duration, type Panel, type Player } from "./model";
 import { Console } from "./dashboard";
 export function Players({ s, send, ask }: Panel) {
 	const notices = s.resources.some((r) => r.name === "sixadmin" && r.running);
@@ -52,7 +52,9 @@ export function Players({ s, send, ask }: Panel) {
 							<b>
 								#{p.id}　{p.name}
 							</b>
-							<small>{p.key}</small>
+							<small>
+								{p.key} · {duration(s.durations?.[p.id] ?? 0)}
+							</small>
 						</div>
 						<div className="actions">
 							{[
@@ -103,11 +105,17 @@ export function Players({ s, send, ask }: Panel) {
 	);
 }
 export function Resources({ s, send, ask }: Panel) {
+	const resources = [
+		...s.resources,
+		...Object.keys(s.inventory ?? {})
+			.filter((name) => !s.resources.some((r) => r.name === name))
+			.map((name) => ({ name, version: "", running: false, kib: null })),
+	];
 	const [query, filter] = useState("");
 	return (
 		<section className="card list">
 			<h2>
-				{s.resources.filter((r) => r.running).length} of {s.resources.length}{" "}
+				{s.resources.filter((r) => r.running).length} of {resources.length}{" "}
 				running
 			</h2>
 			<input
@@ -116,7 +124,7 @@ export function Resources({ s, send, ask }: Panel) {
 				onChange={(e) => filter(e.target.value)}
 				placeholder={t("Find a resource…")}
 			/>
-			{s.resources
+			{resources
 				.filter((r) => r.name.toLowerCase().includes(query.toLowerCase()))
 				.map((r) => (
 					<div className="row" key={r.name}>
@@ -129,7 +137,32 @@ export function Resources({ s, send, ask }: Panel) {
 							</small>
 						</div>
 						<div className="actions">
-							{(s.role === "operator" || s.scopes?.includes("resources")) &&
+							{s.inventory && typeof s.inventory[r.name] === "boolean" && (
+								<label className="check">
+									<input
+										type="checkbox"
+										checked={!!s.inventory[r.name]}
+										onChange={async (e) => {
+											const on = e.target.checked;
+											if (
+												(await ask({
+													title: "Autostart · " + r.name,
+													description: t(
+														"Change resource.toml and apply immediately if running.",
+													),
+													action: t(on ? "Enable" : "Disable"),
+													danger: !on,
+												})) !== null
+											)
+												await send("autostart", on ? "on" : "off", r.name);
+										}}
+									/>
+									Autostart
+								</label>
+							)}
+							{s.status === "Running" &&
+								s.resources.includes(r) &&
+								(s.role === "operator" || s.scopes?.includes("resources")) &&
 								(r.running ? ["Restart", "Stop"] : ["Start"]).map((v) => (
 									<button
 										type="button"
@@ -154,7 +187,7 @@ export function Resources({ s, send, ask }: Panel) {
 						</div>
 					</div>
 				))}
-			{!s.resources.length && <p>Waiting for a resource report from SixM.</p>}
+			{!resources.length && <p>Waiting for a resource report from SixM.</p>}
 		</section>
 	);
 }

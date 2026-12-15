@@ -24,13 +24,21 @@ Discovery is separate from the whitelist. Check router, bind and whitelist setti
 
 ## Edit settings
 
-Stop SixM and open **Server**. Change the listing, welcome, tags, slots, visibility and initial world. Templates change visibility, slots and world defaults. Save and start to verify. The editor preserves unrelated configuration fields and checks that the source file has not changed since it was loaded.
+Open **Server**. When running, saving queues a 30-second restart. Cancelling discards the queued edit. SixAdmin validates the revision again at the deadline before writing. Change the listing, welcome, tags, slots, visibility and initial world. Templates change visibility, slots and world defaults. When stopped, save and start to verify. The editor preserves unrelated configuration fields and checks that the source file has not changed since it was loaded.
 
 The previous file is stored as `.sixadmin-<sha256>.toml` alongside `.sixadmin-pending`. These copies can contain confidential settings. Protect and retain them separately. **Roll back** restores the pending change while stopped. After a save, an unexpected exit before a valid player response or a 90-second startup timeout triggers rollback and a retry. Startup verification requires a live process and a readable player list. This cannot detect every resource failure. Rollback refuses to overwrite conflicting external edits. If it fails, stop both programs, back up the directory including hidden files and compare the files manually.
 
-**Live world** initially shows startup defaults. Apply sends all five values. Live changes last until restart. Changing **Who can join** asks SixM to save that choice immediately. Check Console for the result, including any save failure.
+**Live world** initially shows startup defaults. Apply sends all five values. Live changes last until restart unless you choose to save traffic and pedestrian density. This also applies the other values for this run. Changing **Who can join** asks SixM to save that choice immediately. Check Console for the result, including any save failure.
+
+## Resources, admins and chat
+
+**Resources** scans the resources folder at startup and every 30 seconds. Autostart writes a native resource.toml and sends the corresponding live command. Lua-only manifests are listed without this switch. Check the reported running state separately. Resource and density edits keep hidden .sixadmin-*.bak copies beside the originals.
+
+**Admins** lists saved public keys and Fluxer IDs in admins.txt. Changes use the running server. **Chat** retains the last 200 chat lines in memory. Confirm names and player numbers before moderating. The chat resource supplies names without verified identities. The console archive remains searchable.
 
 ## Updates and scheduled operations
+
+In **Updates**, check the GitHub release manifest without disconnecting players. The installed build is read from the SixM executable’s help output. The release comparison is informational. SixM verifies the signature before installation. Hourly notifications and weekly updates are opt-in. The weekly plan uses UTC, checks every five minutes after the chosen time and requests at most one restart per selected day when a newer platform package exists. The empty-server option requires a recent empty roster at handoff. New connections during the countdown are still possible. The window ends at midnight UTC. Custom update sources and disabled native updates skip the weekly handoff. Existing daily restarts are independent. Disable their update option if you only want weekly updates.
 
 **Check and restart** asks SixM to check for a signed, compatible server build during its 30-second restart. Expect a disconnect even when no build is available. Follow Console for the actual result. SixAdmin uses `SIXM_RESTART=exit` and relaunches after exit 75. Ordinary restarts use the installed build. For automatic updates, enable **Install signed SixM updates at daily restarts** in **Operations**. The operator setting persists separately from the UTC schedule. SixAdmin sends the same native command about 30 seconds before a daily restart. **Cancel update** skips that occurrence. If the handoff window is missed, startup is unconfirmed or another restart or backup is due within two minutes of handoff, the scheduled restart proceeds on the installed build. A request or exit 75 alone does not confirm a new build. Check Console for the result. Setting `SIXM_SERVER_UPDATE=off` prevents native downloads. See [SixM's update procedure](https://github.com/traidy2222/sixm/blob/28f5469c54c106a61714d628d678f08ec5fd928b/docs/hosting/updates.md) for platform availability and binary rollback.
 

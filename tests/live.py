@@ -147,6 +147,20 @@ def exercise():
     snapshot = until(lambda s: s["resources"] and s["uptime"] >= 2)
     assert snapshot["fingerprint"] and not snapshot["invite"] and not snapshot["unconfirmed"]
     assert any(r["name"]=="sixadmin" and r["running"] for r in snapshot["resources"])
+    assert snapshot["build"] and "bug" in snapshot["inventory"]
+    action("autostart","off","../bug",400)
+    action("autostart","off","bug")
+    until(lambda s:not s["inventory"]["bug"] and any(r["name"]=="bug" and not r["running"] for r in s["resources"]))
+    action("autostart","on","bug")
+    action("plan",'{"time":"02:00","days":[8]}',status=400)
+    action("plan",'{"time":"02:00","days":[1],"empty":true}')
+    until(lambda s:s["plan"]["empty"])
+    action("plan","{}")
+    action("settings_restart",json.dumps(snapshot["settings"]))
+    until(lambda s:s["queued"])
+    action("cancel")
+    action("world_save",json.dumps(dict(settings["world"],traffic=0.36)),snapshot["settings"]["revision"])
+    until(lambda s:s["settings"]["world"]["traffic"]==0.36)
     action("world",json.dumps(settings["world"]))
     action("world",json.dumps(dict(settings["world"],traffic=2)),status=400)
     action("reach","home")
@@ -191,6 +205,7 @@ def exercise():
     print("PASS login, origin, command restrictions, start and resources")
     action("restart", "60")
     logged("server: Server restart in 60 seconds")
+    until(lambda s:any("Server restart in 60 seconds" in row[1] for row in s["chat"]))
     action("cancel")
     logged("server: Server restart cancelled")
     first = bot()
@@ -203,10 +218,18 @@ def exercise():
     assert json.load(request("/api/archive?kind=sessions&key="+key))
     assert json.load(request("/api/archive?kind=24h"))
     public=json.load(request("/api/status"))
-    assert not public["players"] and not public["invite"] and not public["fingerprint"] and "logs" not in public
+    assert not public["durations"] and not public["players"] and not public["invite"] and not public["fingerprint"] and "logs" not in public
+    action("community",json.dumps(dict(community,names=True,links=[["Docs","https://example.org"]])))
+    until(lambda s:s["durations"].get(str(player["id"]),0)>0)
+    public=json.load(request("/api/status"))
+    assert public["durations"][0]>0 and public["players"]==["River"] and public["build"]
+    assert public["links"]==[["Docs","https://example.org"]]
+    action("community",json.dumps(community))
     action("admin_add","","1:stale",400)
     action("admin_add","",identity)
+    until(lambda s:s["admins"])
     action("admin_remove","",identity)
+    until(lambda s:not s["admins"])
     action("note", "test record", key)
     until(lambda s: s["history"][0]["note"] == "test record")
     owner_http, owner_events = http, events
@@ -217,7 +240,7 @@ def exercise():
         events = request("/api/events")
         limited = until(lambda s: s["username"] == name)
         assert not limited["audit"] and not limited["history"] and not limited["address"]
-        assert "settings" not in limited and "fingerprint" not in limited and "team" not in limited
+        assert "chat" not in limited and "admins" not in limited and "settings" not in limited and "fingerprint" not in limited and "team" not in limited
         request("/api/archive?kind=warn",status=403).close()
         action("world",json.dumps(settings["world"]),status=204 if name=="staff" else 403)
         action("permissions","[]","staff",403)

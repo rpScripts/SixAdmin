@@ -4,12 +4,12 @@ import { Palette, Check, RotateCcw } from "lucide-react";
 import type { Panel, Theme } from "./model";
 
 const fonts = {
-	inter: "Inter, system-ui, sans-serif",
+	inter: "Inter, Arial, sans-serif",
 	system: "system-ui, sans-serif",
 	mono: "ui-monospace, Consolas, monospace",
 	serif: "Georgia, serif",
 };
-const defaults: Theme = { accent: "#02fdfe", font: "system", size: 14 };
+const defaults: Theme = { accent: "#a4defb", font: "inter", size: 14 };
 const presets = [
 	["Cyan", defaults.accent],
 	["Ember", "#ff8426"],

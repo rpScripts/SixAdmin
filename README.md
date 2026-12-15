@@ -64,7 +64,7 @@ Captured on a local SixM server with disposable headless clients. Select a scree
 
 ## Dashboard appearance
 
-Operators can open **Appearance**, pick a preset or custom color and preview the typeface and size. Save to apply the theme to all signed-in sessions. The panel rejects dark accents that would make controls hard to read. Choose **Defaults** and save to return to the system font at 14 px and cyan (`#02FDFE`).
+Operators can open **Appearance**, pick a preset or custom color and preview the typeface and size. Save to apply the theme to all signed-in sessions. The panel rejects dark accents that would make controls hard to read. Choose **Defaults** and save to return to Inter at 14 px and cyan (`#A4DEFB`).
 
 ![Dashboard appearance editor and live preview](docs/appearance.png)
 

@@ -12,8 +12,8 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            accent: "#02fdfe".into(),
-            font: "system".into(),
+            accent: "#a4defb".into(),
+            font: "inter".into(),
             size: 14,
         }
     }
@@ -130,8 +130,8 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         let mut s = Snapshot::default();
         init(&db, &mut s, 1).unwrap();
-        assert_eq!(s.appearance.accent, "#02fdfe");
-        assert_eq!(s.appearance.font, "system");
+        assert_eq!(s.appearance.accent, "#a4defb");
+        assert_eq!(s.appearance.font, "inter");
         for bad in ["12:00/1", "24:00/7", "12:00/99999"] {
             assert!(save(&db, &mut s, "backup_schedule", bad, 1).is_err())
         }

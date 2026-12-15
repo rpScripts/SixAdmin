@@ -7,16 +7,14 @@
 }
 :root {
 	color-scheme: dark;
-	font:
-		14px
-		system-ui,
-		sans-serif;
-	background: #0b0e13;
-	color: #f4f6fb;
-	--accent: #02fdfe;
-	--line: #303743;
-	--dim: #a6b1c2;
-	--panel: #10141b;
+	font: 14px Inter, Arial, sans-serif;
+	-webkit-font-smoothing: antialiased;
+	background: #08090a;
+	color: #f7f8f8;
+	--accent: #a4defb;
+	--line: #ffffff20;
+	--dim: #a7abb2;
+	--panel: #101113;
 }
 * {
 	box-sizing: border-box;
@@ -34,9 +32,9 @@ input {
 	color: inherit;
 	min-width: 0;
 	padding: 10px 14px;
-	border: 1px solid #495464;
-	background: #131821;
-	border-radius: 7px;
+	border: 1px solid #ffffff35;
+	background: #18191b;
+	border-radius: 8px;
 }
 button,
 .actions,
@@ -65,7 +63,7 @@ button svg {
 	height: 18px;
 }
 input {
-	background: #0b0f15;
+	background: #090a0b;
 	flex: 1;
 }
 input:focus-visible,
@@ -75,9 +73,9 @@ input:focus-visible,
 }
 .primary {
 	background: var(--accent);
-	color: #1a0d04;
+	color: #08090a;
 	border-color: transparent;
-	font-weight: 700;
+	font-weight: 550;
 }
 .primary:hover {
 	background: color-mix(in srgb, var(--accent), white 16%);
@@ -94,12 +92,12 @@ aside {
 	top: 0;
 	height: 100dvh;
 	padding: 0 12px;
-	background: #0c1016;
+	background: #0b0c0e;
 }
 .brand {
 	font-size: calc(23px * var(--scale, 1));
-	letter-spacing: -0.9px;
-	font-weight: 750;
+	letter-spacing: -0.04em;
+	font-weight: 600;
 	height: 84px;
 	padding: 0 12px;
 }
@@ -115,8 +113,9 @@ nav button,
 	justify-content: start;
 	padding: 13px 15px;
 	gap: 16px;
-	font-size: calc(15px * var(--scale, 1));
-	color: #c5ceda;
+	font-size: calc(14px * var(--scale, 1));
+	font-weight: 500;
+	color: var(--dim);
 }
 nav svg,
 .logout svg {
@@ -133,9 +132,8 @@ nav svg,
 	width: 34px;
 }
 [aria-current] {
-	background: color-mix(in srgb, var(--accent) 15%, #10141b);
-	color: #fff;
-	box-shadow: inset 3px 0 var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+	color: var(--accent);
 }
 [aria-current] svg {
 	color: var(--accent);
@@ -183,7 +181,7 @@ header {
 }
 .title {
 	font-size: calc(22px * var(--scale, 1));
-	font-weight: 700;
+	font-weight: 550;
 	letter-spacing: -0.6px;
 	flex-wrap: wrap;
 	overflow-wrap: anywhere;
@@ -212,11 +210,12 @@ small {
 }
 h1 {
 	font-size: calc(26px * var(--scale, 1));
-	letter-spacing: -0.8px;
+	letter-spacing: -0.03em;
+	font-weight: 500;
 }
 h2 {
 	font-size: calc(17px * var(--scale, 1));
-	font-weight: 650;
+	font-weight: 550;
 	letter-spacing: -0.3px;
 }
 .title small {
@@ -251,7 +250,7 @@ h2 {
 	letter-spacing: -0.5px;
 	color: #fff;
 	margin-top: 5px;
-	font-weight: 650;
+	font-weight: 550;
 	font-variant-numeric: tabular-nums;
 }
 .chart {
@@ -269,7 +268,7 @@ h2 {
 	overflow: visible;
 }
 .plot path {
-	stroke: #2a323d;
+	stroke: #292b2e;
 	vector-effect: non-scaling-stroke;
 }
 .plot polyline {
@@ -304,7 +303,7 @@ h2 {
 	padding: 6px;
 	background: transparent;
 	border: 0;
-	color: #d4ddea;
+	color: #dadbdd;
 }
 .stream:before {
 	content: "";
@@ -316,14 +315,14 @@ h2 {
 	margin-right: 8px;
 }
 .logs {
-	background: #0c1016;
+	background: #0b0c0e;
 	height: clamp(195px, calc(82vh - 499px), 650px);
 	padding: 12px 18px;
 	overflow: auto;
 	line-height: 1.55;
 	font-family: ui-monospace, Menlo, monospace;
 	font-size: calc(13px * var(--scale, 1));
-	color: #d6dce6;
+	color: #dadbdd;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
@@ -331,7 +330,7 @@ h2 {
 	height: calc(100dvh - 355px);
 }
 time {
-	color: #83bff4;
+	color: #a4defb;
 }
 .console form {
 	padding: 12px 15px;
@@ -380,7 +379,7 @@ time {
 	margin-top: 8px;
 }
 button:hover {
-	background: #242d38;
+	background: #252629;
 }
 button:disabled,
 input:disabled {
@@ -552,8 +551,8 @@ input:disabled {
 }
 .graphbar [aria-pressed="true"] {
 	color: white;
-	border-color: #646f80;
-	background: #2a3442;
+	border-color: #ffffff40;
+	background: #222326;
 }
 .account {
 	text-align: left;
@@ -591,13 +590,13 @@ input:disabled {
 dialog {
 	background: var(--panel);
 	color: white;
-	border: 1px solid #444d5c;
+	border: 1px solid #ffffff30;
 	border-radius: 14px;
 	padding: 24px;
 	width: min(430px, 92vw);
 }
 dialog::backdrop {
-	background: #02060bcc;
+	background: #08090acc;
 }
 .question {
 	display: grid;
@@ -679,7 +678,7 @@ dialog::backdrop {
 }
 .theme-example {
 	padding: 24px;
-	background: #0b0e13;
+	background: #08090a;
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	overflow-wrap: anywhere;
@@ -693,7 +692,7 @@ dialog::backdrop {
 	margin-top: 8px;
 	padding: 8px 14px;
 	border-radius: 6px;
-	color: #0b0e13;
+	color: #08090a;
 	background: var(--accent);
 }
 .swatch {
@@ -702,7 +701,7 @@ dialog::backdrop {
 	justify-content: center;
 	border: 0;
 	padding: 0;
-	color: #10141b;
+	color: #101113;
 	border-radius: 50%;
 }
 .swatch[aria-pressed="true"] {
@@ -756,10 +755,10 @@ aside {
 }
 select {
 	font: inherit;
-	border: 1px solid #495464;
-	background: #0b0f15;
+	border: 1px solid #ffffff35;
+	background: #090a0b;
 	color: inherit;
-	border-radius: 7px;
+	border-radius: 8px;
 	padding: 10px;
 	min-width: 0;
 }
